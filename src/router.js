@@ -12,6 +12,8 @@ const routes = [
   // 戰績快速分析與分享連結：不需登入
   { path: '/quick-stats', name: 'QuickStats', component: () => import('./views/QuickStats.vue'), meta: { public: true } },
   { path: '/share/:id', name: 'Share', component: () => import('./views/ShareView.vue'), meta: { public: true } },
+  // 幫戰沙盤：不需登入，方案存在本機
+  { path: '/sandbox', name: 'WarSandbox', component: () => import('./views/WarSandbox.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', redirect: '/members' }
 ]
 

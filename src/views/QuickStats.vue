@@ -1,15 +1,7 @@
 <template>
   <div class="quick-layout">
     <Navbar v-if="isLoggedIn" activeNav="quick" :username="username" />
-    <header v-else class="guest-bar">
-      <span class="guest-brand">逆水寒團隊系統 · 戰績快速分析</span>
-      <div class="guest-actions">
-        <button class="btn-icon" :title="theme === 'dark' ? '切換為亮色' : '切換為夜晚版'" @click="toggleTheme">
-          <i :class="['mdi', theme === 'dark' ? 'mdi-weather-sunny' : 'mdi-weather-night']"></i>
-        </button>
-        <router-link to="/login" class="btn-login">登入</router-link>
-      </div>
-    </header>
+    <GuestBar v-else title="戰績快速分析" />
 
     <div class="quick-main">
       <!-- 左側：上傳與本機紀錄 -->
@@ -113,10 +105,10 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '../utils/supabase'
 import { notify } from '../utils/notify'
-import { theme, toggleTheme } from '../utils/theme'
 import { parseMatchCsv } from '../utils/matchStatsCsv'
 import { loadQuickRecords, saveQuickRecords, recordFingerprint, newRecordId, sortRecords } from '../utils/quickStatsStore'
 import Navbar from '../components/layout/Navbar.vue'
+import GuestBar from '../components/layout/GuestBar.vue'
 import MatchReport from './league/stats/MatchReport.vue'
 
 const records = ref(sortRecords(loadQuickRecords()))
@@ -285,11 +277,6 @@ onMounted(async () => {
 
 <style scoped>
 .quick-layout { min-height: 100vh; display: flex; flex-direction: column; background: var(--c-page); font-family: var(--font-sans); }
-.guest-bar { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; background: var(--c-surface); border-bottom: 1px solid var(--c-border); }
-.guest-brand { font-weight: bold; color: var(--c-text); }
-.guest-actions { display: flex; gap: 10px; align-items: center; }
-.btn-icon { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-3); cursor: pointer; font-size: 17px; display: flex; align-items: center; justify-content: center; }
-.btn-login { background: #3b82f6; color: #ffffff; text-decoration: none; padding: 6px 16px; border-radius: 6px; font-size: 13px; font-weight: bold; }
 
 .quick-main { flex: 1; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1500px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .quick-side { display: flex; flex-direction: column; gap: 10px; }
