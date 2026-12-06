@@ -55,6 +55,10 @@
           <i class="mdi mdi-chart-box-outline"></i> 不登入，直接上傳戰績分析
         </router-link>
         <p class="quick-hint">上傳遊戲匯出的戰績 CSV，資料只存在這台電腦</p>
+        <router-link to="/sandbox" class="btn-quick">
+          <i class="mdi mdi-map-outline"></i> 不登入，直接使用幫戰沙盤
+        </router-link>
+        <p class="quick-hint">在新賽年幫戰地圖上畫戰術、擺小隊人數</p>
       </div>
     </div>
 
