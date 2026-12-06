@@ -78,7 +78,7 @@
               <button @click="opts.squadCount = Math.min(999, opts.squadCount + 1)"><i class="mdi mdi-plus"></i></button>
             </div>
             <div class="quick-counts">
-              <button v-for="n in [5, 10, 15, 20]" :key="n" :class="{ on: opts.squadCount === n }" @click="opts.squadCount = n">{{ n }}</button>
+              <button v-for="n in [1, 2, 3, 5, 10]" :key="n" :class="{ on: opts.squadCount === n }" @click="opts.squadCount = n">{{ n }}</button>
             </div>
           </template>
 
@@ -170,16 +170,16 @@
           <div v-for="side in ['blue', 'red']" :key="side" class="force-block">
             <div :class="['force-head', side]">
               <span class="force-name">{{ SIDES[side].name }}</span>
-              <span class="force-total"><b>{{ totals[side] }}</b> 人 · {{ squadsBySide[side].length }} 隊</span>
+              <span class="force-total">共 <b>{{ totals[side] }}</b> 小隊 · {{ squadsBySide[side].length }} 個標記</span>
             </div>
             <div
-              v-for="s in squadsBySide[side]" :key="s.id"
+              v-for="(s, i) in squadsBySide[side]" :key="s.id"
               :class="['squad-row', { active: s.id === selectedId }]"
               @click="focusSquad(s)"
             >
               <span :class="['squad-dot', side]"></span>
               <input
-                class="squad-label" maxlength="20" placeholder="未命名" :value="s.label"
+                class="squad-label" maxlength="20" :placeholder="`標記 ${i + 1}（可命名）`" :value="s.label"
                 @click.stop @focus="rowTyping = ''" @input="typeSquadLabel(s, $event.target.value)" @keydown.enter="$event.target.blur()"
               />
               <div class="row-stepper" @click.stop>
@@ -188,7 +188,7 @@
                 <button @click="changeSquadCount(s, s.count + 1)"><i class="mdi mdi-plus"></i></button>
               </div>
             </div>
-            <button class="btn-add-squad" @click="addSquadFromPanel(side)"><i class="mdi mdi-plus"></i> 新增{{ SIDES[side].name }}小隊</button>
+            <button class="btn-add-squad" @click="addSquadFromPanel(side)"><i class="mdi mdi-plus"></i> 新增{{ SIDES[side].name }}標記</button>
           </div>
         </div>
 
@@ -221,7 +221,7 @@
           <ul class="help-list">
             <li><kbd>V</kbd> 選取　<kbd>S</kbd> 人數　<kbd>P</kbd> 畫筆　<kbd>A</kbd> 箭頭</li>
             <li><kbd>C</kbd> 範圍　<kbd>T</kbd> 文字　<kbd>I</kbd> 圖示　<kbd>E</kbd> 橡皮擦</li>
-            <li>選取小隊後：<kbd>+</kbd> <kbd>-</kbd> 加減人數，或直接打數字</li>
+            <li>選取人數標記後：<kbd>+</kbd> <kbd>-</kbd> 加減小隊數，或直接打數字</li>
             <li><kbd>Delete</kbd> 刪除選取、右鍵直接刪除物件</li>
             <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原、<kbd>Ctrl</kbd>+<kbd>Y</kbd> 重做、<kbd>Ctrl</kbd>+<kbd>D</kbd> 複製</li>
             <li>方向鍵微調位置（<kbd>Shift</kbd> 一次移 10）</li>
@@ -259,7 +259,7 @@ const TOOLS = [
 const TOOL_KEYS = Object.fromEntries(TOOLS.map(t => [t.key.toLowerCase(), t.id]))
 const TOOL_HINTS = {
   select: '點物件可移動、編輯；拖曳空白處移動地圖；雙擊塔／旗切換摧毀；右鍵刪除',
-  squad: '點地圖放一個小隊；選取後按 + / − 或直接打數字改人數，右側可看兩邊總人數',
+  squad: '點地圖放一個人數標記（數字代表小隊數）；選取後按 + / − 或直接打數字修改，右側可看兩邊共幾小隊',
   pen: '按住拖曳自由畫線',
   arrow: '按住拖曳畫箭頭，按住 Shift 固定角度；選取後可拖兩端調整',
   area: '從中心往外拖曳，圈出範圍',
@@ -267,7 +267,7 @@ const TOOL_HINTS = {
   icon: '點地圖放置圖示，可加上說明文字',
   eraser: '點或拖過要刪除的線、小隊、文字（塔、旗、主城不會被擦掉）'
 }
-const DEFAULT_OPTS = { color: '#facc15', width: 5, arrowStyle: 'arrow', textSize: 20, squadSide: 'blue', squadCount: 5, icon: 'gather' }
+const DEFAULT_OPTS = { color: '#facc15', width: 5, arrowStyle: 'arrow', textSize: 20, squadSide: 'blue', squadCount: 1, icon: 'gather' }
 
 // 自動聚焦的輸入框（重新命名用）
 const vFocus = { mounted: (el) => { el.focus(); el.select() } }
@@ -477,7 +477,7 @@ const addSquadFromPanel = (side) => {
     id: uid(), type: 'squad', side,
     x: Math.round(base.x + dir * (62 + (k % 3) * 36)),
     y: Math.round(Math.min(mapDef.value.height - 20, Math.max(20, base.y - 70 + Math.floor(k / 3) * 44))),
-    count: opts.squadCount, label: `${k + 1}隊`
+    count: opts.squadCount, label: ''
   }
   checkpoint()
   items.push(squad)

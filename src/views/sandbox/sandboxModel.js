@@ -46,6 +46,7 @@ export const ARROW_STYLES = [
   { value: 'line', name: '直線', icon: 'mdi-minus' }
 ]
 export const ICONS = [
+  { value: 'king', name: '王', icon: 'mdi-crown' },
   { value: 'gather', name: '集合', icon: 'mdi-flag-variant' },
   { value: 'attack', name: '進攻', icon: 'mdi-sword-cross' },
   { value: 'defend', name: '防守', icon: 'mdi-shield-outline' },

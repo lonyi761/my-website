@@ -70,15 +70,15 @@
           <button :class="['fb-side', 'red', { on: sel.side === 'red' }]" title="改為紅方" @click="setField('side', 'red')">紅</button>
         </div>
         <div class="fb-count">
-          <button class="fb-btn" title="減 1 人（-）" @click="bumpCount(-1)"><i class="mdi mdi-minus"></i></button>
+          <button class="fb-btn" title="減 1（-）" @click="bumpCount(-1)"><i class="mdi mdi-minus"></i></button>
           <input
-            class="fb-num" type="number" min="0" max="999" :value="sel.count" title="人數（選取後可直接打數字）"
+            class="fb-num" type="number" min="0" max="999" :value="sel.count" title="小隊數（選取後可直接打數字）"
             @change="setCount($event.target.value)" @keydown.enter="$event.target.blur()"
           />
-          <button class="fb-btn" title="加 1 人（+）" @click="bumpCount(1)"><i class="mdi mdi-plus"></i></button>
+          <button class="fb-btn" title="加 1（+）" @click="bumpCount(1)"><i class="mdi mdi-plus"></i></button>
         </div>
         <input
-          ref="labelInput" class="fb-text" maxlength="20" placeholder="名稱，例如 一隊"
+          ref="labelInput" class="fb-text" maxlength="20" placeholder="名稱（選填），例如 主攻"
           :value="sel.label" @focus="typing = false" @input="typeField('label', $event.target.value)" @keydown.enter="$event.target.blur()"
         />
       </template>
@@ -368,8 +368,7 @@ const placeAt = (p) => {
   const cp = clampPoint(p)
   let item
   if (tool === 'squad') {
-    const n = props.items.filter(i => i.type === 'squad' && i.side === opts.squadSide).length + 1
-    item = { id: uid(), type: 'squad', side: opts.squadSide, x: r1(cp.x), y: r1(cp.y), count: opts.squadCount, label: `${n}隊` }
+    item = { id: uid(), type: 'squad', side: opts.squadSide, x: r1(cp.x), y: r1(cp.y), count: opts.squadCount, label: '' }
   } else if (tool === 'icon') {
     item = { id: uid(), type: 'icon', icon: opts.icon, color: opts.color, x: r1(cp.x), y: r1(cp.y), label: '' }
   } else {

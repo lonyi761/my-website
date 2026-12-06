@@ -42,7 +42,11 @@
   <g v-else-if="item.type === 'icon'" :transform="`translate(${item.x} ${item.y})`">
     <circle :r="ICON_R" :fill="item.color" stroke="#ffffff" stroke-width="2" />
     <g :fill="glyphColor" :stroke="glyphColor" stroke-linecap="round" stroke-linejoin="round">
-      <template v-if="item.icon === 'gather'">
+      <template v-if="item.icon === 'king'">
+        <path d="M-8,4 L-9,-6 L-4,-1.5 L0,-8 L4,-1.5 L9,-6 L8,4 Z" stroke-width="1.2" />
+        <path d="M-8,7.5 H8" stroke-width="2.2" fill="none" />
+      </template>
+      <template v-else-if="item.icon === 'gather'">
         <path d="M-4,8 V-8" stroke-width="2" fill="none" />
         <path d="M-4,-8 L7,-4 L-4,0 Z" stroke-width="1" />
       </template>
