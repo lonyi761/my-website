@@ -264,7 +264,7 @@ const TOOL_HINTS = {
   arrow: '按住拖曳畫箭頭，按住 Shift 固定角度；選取後可拖兩端調整',
   area: '從中心往外拖曳，圈出範圍',
   text: '點地圖輸入文字，按 Enter 完成',
-  icon: '點地圖放置圖示，可加上說明文字',
+  icon: '點地圖放置圖示，可加上說明文字（例如王標成「大王」「小王」）',
   eraser: '點或拖過要刪除的線、小隊、文字（塔、旗、主城不會被擦掉）'
 }
 const DEFAULT_OPTS = { color: '#facc15', width: 5, arrowStyle: 'arrow', textSize: 20, squadSide: 'blue', squadCount: 1, icon: 'gather' }

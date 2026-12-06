@@ -95,7 +95,7 @@
           <button v-for="c in PALETTE" :key="c.value" :class="['fb-swatch', { on: sel.color === c.value }]" :style="{ background: c.value }" :title="c.name" @click="setField('color', c.value)"></button>
         </div>
         <input
-          ref="labelInput" class="fb-text" maxlength="20" placeholder="說明，例如 集合點"
+          ref="labelInput" class="fb-text" maxlength="20" :placeholder="sel.icon === 'king' ? '例如 大王、小王' : '說明，例如 集合點'"
           :value="sel.label" @focus="typing = false" @input="typeField('label', $event.target.value)" @keydown.enter="$event.target.blur()"
         />
       </template>
