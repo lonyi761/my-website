@@ -24,6 +24,7 @@ import AdminDashboard from './views/admin/AdminDashboard.vue'
 import NoticeHost from './components/NoticeHost.vue'
 import { safeRedirect } from './router'
 import { getAccountBlockReason } from './utils/accountStatus'
+import { isSuperAdmin, adminScope } from './utils/permissions'
 
 const router = useRouter()
 const route = useRoute()
@@ -39,7 +40,12 @@ const getRoleName = (role) => {
 }
 
 const assignedGuildNamesDisplay = computed(() => {
-  if (userProfile.value?.role === 'super_admin') return '全部幫會 (總管理員)'
+  if (isSuperAdmin(userProfile.value)) {
+    const scope = adminScope(userProfile.value)
+    if (scope === null) return '全部幫會 (總管理員)'
+    const scoped = allGuilds.value.filter(g => scope.includes(g.id)).map(g => g.name)
+    return scoped.length > 0 ? `${scoped.join('、')}（總管理員限定範圍）` : '尚未設定管理範圍'
+  }
   const guildIds = userProfile.value?.guild_ids || (userProfile.value?.guild_id ? [userProfile.value.guild_id] : [])
   if (guildIds.length === 0) return '尚未綁定幫會'
   
