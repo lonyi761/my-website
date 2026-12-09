@@ -5,7 +5,7 @@ import { splitBenchFromTeams } from '../views/league/rosterBench'
 export const NOT_MEMBER = '__none__'
 
 // 比對用：去掉空白並統一全形半形
-const normalizeName = (name) => String(name || '').normalize('NFKC').replace(/\s+/g, '')
+export const normalizeName = (name) => String(name || '').normalize('NFKC').replace(/\s+/g, '')
 
 export const isNotMemberLink = (how) => how === 'notMember' || how === 'pastNotMember'
 

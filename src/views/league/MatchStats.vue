@@ -119,8 +119,25 @@
               </div>
               <p v-if="attendance.unlinked.length && !canEdit" class="hint left">以下玩家對應不到成員，需要編輯權限才能手動指定。</p>
 
-              <div v-for="p in attendance.unlinked" :key="'ul_' + p.name" class="link-row">
-                <span class="link-csv">{{ p.name }} <small>{{ p.job }}</small></span>
+              <!-- 勾選多位未對應玩家，一次新增為成員或標記為外援 -->
+              <div v-if="canEdit && attendance.unlinked.length" class="bulk-bar">
+                <label class="bulk-all">
+                  <input type="checkbox" :checked="allSelected" :indeterminate.prop="selectedUnlinked.length > 0 && !allSelected" :disabled="isLinking" @change="toggleSelectAll" />
+                  全選未對應（{{ attendance.unlinked.length }}）
+                </label>
+                <span class="bulk-count">已選 {{ selectedUnlinked.length }} 人<small>（按住 Shift 可連續勾選）</small></span>
+                <div class="bulk-actions">
+                  <button class="btn-tool" :disabled="!selectedUnlinked.length || isLinking" @click="createSelectedMembers"><i class="mdi mdi-account-plus-outline"></i> 新增為{{ guildName(leagueItem.guild_id) }}成員</button>
+                  <button class="btn-tool" :disabled="!selectedUnlinked.length || isLinking" @click="markSelectedExternal"><i class="mdi mdi-account-arrow-right-outline"></i> 標記為外援</button>
+                </div>
+              </div>
+
+              <div v-for="(p, idx) in attendance.unlinked" :key="'ul_' + p.name" :class="['link-row', { picked: canEdit && selectedNames.includes(p.name) }]">
+                <label v-if="canEdit" class="link-csv link-pick">
+                  <input type="checkbox" :checked="selectedNames.includes(p.name)" :disabled="isLinking" @click="onPick(idx, $event)" />
+                  <span>{{ p.name }} <small>{{ p.job }}</small></span>
+                </label>
+                <span v-else class="link-csv">{{ p.name }} <small>{{ p.job }}</small></span>
                 <span class="link-reason">{{ p.how === 'ambiguous' ? '有多位同名成員' : '找不到成員' }}</span>
                 <select v-if="canEdit" class="link-select" :disabled="isLinking" @change="onLinkChoice(p, $event)">
                   <option value="">選擇成員…</option>
@@ -215,11 +232,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { parseMatchCsv } from '../../utils/matchStatsCsv'
-import { linkPlayers, readRosterPlacement, buildAttendance, collectPastLinks, isNotMemberLink, NOT_MEMBER } from '../../utils/matchAttendance'
+import { linkPlayers, readRosterPlacement, buildAttendance, collectPastLinks, isNotMemberLink, normalizeName, NOT_MEMBER } from '../../utils/matchAttendance'
 import { SCHOOL_NAMES } from '../../constants/schools'
 import { notify } from '../../utils/notify'
 import MatchReport from './stats/MatchReport.vue'
@@ -320,6 +337,41 @@ const teamOfPlayer = (name) => {
   return ''
 }
 
+// 成員對應的批次勾選（只限未對應的玩家）
+const selectedNames = ref([])
+const selectedUnlinked = computed(() => attendance.value.unlinked.filter(p => selectedNames.value.includes(p.name)))
+const allSelected = computed(() => attendance.value.unlinked.length > 0 && selectedUnlinked.value.length === attendance.value.unlinked.length)
+let lastPickIndex = -1
+
+const toggleSelectAll = () => {
+  selectedNames.value = allSelected.value ? [] : attendance.value.unlinked.map(p => p.name)
+  lastPickIndex = -1
+}
+
+// 按住 Shift 點選時，把上一次點的到這一次之間全部設成同樣狀態
+const onPick = (idx, event) => {
+  const list = attendance.value.unlinked
+  const checked = event.target.checked
+  const range = event.shiftKey && lastPickIndex >= 0 && lastPickIndex < list.length
+    ? list.slice(Math.min(lastPickIndex, idx), Math.max(lastPickIndex, idx) + 1)
+    : [list[idx]]
+  const names = new Set(selectedNames.value)
+  range.forEach(p => (checked ? names.add(p.name) : names.delete(p.name)))
+  selectedNames.value = list.map(p => p.name).filter(n => names.has(n))
+  lastPickIndex = idx
+}
+
+// 換場次時清空；已對應（不在清單中）的玩家自動取消勾選
+watch(activeIndex, () => {
+  selectedNames.value = []
+  lastPickIndex = -1
+})
+watch(() => attendance.value.unlinked.map(p => p.name).join('\n'), () => {
+  const names = new Set(attendance.value.unlinked.map(p => p.name))
+  if (selectedNames.value.some(n => !names.has(n))) selectedNames.value = selectedNames.value.filter(n => names.has(n))
+  lastPickIndex = -1
+})
+
 // 我方玩家名稱旁的對應標籤
 const memberTagOf = (name) => {
   const link = linkByName.value[name]
@@ -345,9 +397,10 @@ const fetchStats = async () => {
 }
 
 // 成員（所有看得到的幫會，供跨幫對應）與本聯賽排表
+const MEMBER_COLUMNS = 'id, name, former_names, guild_id, current_school, schools'
 const fetchContext = async () => {
   const [membersRes, guildsRes, rosterRes] = await Promise.all([
-    supabase.from('guild_members').select('id, name, former_names, guild_id, current_school, schools'),
+    supabase.from('guild_members').select(MEMBER_COLUMNS),
     supabase.from('guilds').select('id, name'),
     supabase.from('guild_rosters').select('matrix_teams').eq('id', props.leagueItem.id).maybeSingle()
   ])
@@ -364,27 +417,36 @@ const fetchGuildLinks = async () => {
   guildLinkRows.value = data || []
 }
 
-// value：成員 id、NOT_MEMBER，或空字串（取消手動對應）
-const setLink = async (csvName, value) => {
+// 一次寫入這場的多筆手動對應；changes：{ CSV 玩家名: 成員 id、NOT_MEMBER，或空字串（取消手動對應） }
+const saveLinks = async (changes) => {
   const row = current.value
-  if (!row || isLinking.value) return
-  isLinking.value = true
+  if (!row) return false
   const links = { ...(row.member_links || {}) }
-  if (value) links[csvName] = value
-  else delete links[csvName]
+  Object.entries(changes).forEach(([csvName, value]) => {
+    if (value) links[csvName] = value
+    else delete links[csvName]
+  })
 
   const updatedAt = new Date().toISOString()
   const error = getWriteError(await supabase.from('match_stats').update({ member_links: links, updated_at: updatedAt }).eq('id', row.id).select('id'))
   if (error) {
-    isLinking.value = false
-    return notify('保存對應失敗：' + error)
+    notify('保存對應失敗：' + error)
+    return false
   }
   row.member_links = links
   row.updated_at = updatedAt
-
-  const member = value && value !== NOT_MEMBER ? memberById.value.get(value) : null
-  if (member && member.name !== csvName) await applyNameMode(member, csvName)
   await fetchGuildLinks()
+  return true
+}
+
+// value：成員 id、NOT_MEMBER，或空字串（取消手動對應）
+const setLink = async (csvName, value) => {
+  if (!current.value || isLinking.value) return
+  isLinking.value = true
+  if (await saveLinks({ [csvName]: value })) {
+    const member = value && value !== NOT_MEMBER ? memberById.value.get(value) : null
+    if (member && member.name !== csvName) await applyNameMode(member, csvName)
+  }
   isLinking.value = false
 }
 
@@ -458,33 +520,77 @@ const resolveJobPrompt = async (choice) => {
   await setLink(prompt.csvName, prompt.value)
 }
 
-// 以 CSV 玩家建立本聯賽所屬幫會（或俱樂部）的新成員，建立後依名字自動對應
+// 以 CSV 玩家建立本聯賽所屬幫會（或俱樂部）的新成員，建立後依名字自動對應；成功回傳 true
+const insertMembersFromPlayers = async (players) => {
+  const guildId = props.leagueItem.guild_id
+  isLinking.value = true
+  const { data: { session } } = await supabase.auth.getSession()
+  const payloads = players.map(player => {
+    const school = SCHOOL_NAMES.includes(player.job) ? player.job : ''
+    return {
+      guild_id: guildId,
+      name: player.name,
+      former_names: [],
+      schools: school ? [school] : [],
+      current_school: school,
+      status: '幫眾',
+      notes: '由戰績 CSV 新增',
+      created_by: session ? session.user.id : null
+    }
+  })
+  const writeError = getWriteError(await supabase.from('guild_members').insert(payloads).select('id'))
+  if (writeError) {
+    isLinking.value = false
+    notify('新增成員失敗：' + writeError)
+    return false
+  }
+  // 重新讀取成員名單，新成員會依名字自動對應
+  const { data, error } = await supabase.from('guild_members').select(MEMBER_COLUMNS)
+  if (error) notify('成員已新增，但重新讀取成員失敗，請重新整理頁面：' + error.message)
+  else members.value = data || []
+  // 這場若曾手動標成外援或指定別人，取消手動指定，改由名字自動對應
+  const stale = players.filter(p => current.value?.member_links?.[p.name])
+  if (stale.length) await saveLinks(Object.fromEntries(stale.map(p => [p.name, ''])))
+  isLinking.value = false
+  return true
+}
+
 const createMemberFromPlayer = async (player) => {
   const guildId = props.leagueItem.guild_id
   if (members.value.some(m => m.guild_id === guildId && m.name === player.name)) return notify(`${guildName(guildId)}已有成員叫「${player.name}」。`, 'warning')
   if (!confirm(`要把「${player.name}」新增為${guildName(guildId)}的成員嗎？`)) return
+  if (await insertMembersFromPlayers([player])) notify(`已新增成員「${player.name}」到${guildName(guildId)}。`, 'success')
+}
+
+// 勾選的玩家一次新增為成員；有多位同名成員、或幫會內已有同名成員的會略過
+const createSelectedMembers = async () => {
+  const guildId = props.leagueItem.guild_id
+  const picked = selectedUnlinked.value
+  if (!picked.length || isLinking.value) return
+  const usedNames = new Set(members.value.filter(m => m.guild_id === guildId).map(m => normalizeName(m.name)))
+  const toAdd = picked.filter(p => {
+    const key = normalizeName(p.name)
+    if (p.how === 'ambiguous' || usedNames.has(key)) return false
+    usedNames.add(key)
+    return true
+  })
+  const skipped = picked.length - toAdd.length
+  if (!toAdd.length) return notify(`勾選的玩家在${guildName(guildId)}都已有同名成員，請用右側選單個別指定。`, 'warning')
+  const preview = toAdd.slice(0, 10).map(p => p.name).join('、') + (toAdd.length > 10 ? ` 等 ${toAdd.length} 人` : '')
+  const skipNote = skipped ? `\n\n已有同名成員的 ${skipped} 位會略過，請用右側選單個別指定。` : ''
+  if (!confirm(`要把 ${toAdd.length} 位玩家新增為${guildName(guildId)}的成員嗎？\n\n${preview}${skipNote}`)) return
+  if (!(await insertMembersFromPlayers(toAdd))) return
+  notify(`已新增 ${toAdd.length} 位成員到${guildName(guildId)}${skipped ? `，略過 ${skipped} 位同名玩家` : ''}。`, 'success')
+}
+
+// 勾選的玩家一次標記為外援（之後在「取消對應」可個別復原）
+const markSelectedExternal = async () => {
+  const names = selectedUnlinked.value.map(p => p.name)
+  if (!names.length || isLinking.value) return
   isLinking.value = true
-  const { data: { session } } = await supabase.auth.getSession()
-  const school = SCHOOL_NAMES.includes(player.job) ? player.job : ''
-  const payload = {
-    guild_id: guildId,
-    name: player.name,
-    former_names: [],
-    schools: school ? [school] : [],
-    current_school: school,
-    status: '幫眾',
-    notes: '由戰績 CSV 新增',
-    created_by: session ? session.user.id : null
-  }
-  const writeError = getWriteError(await supabase.from('guild_members').insert([payload]).select('id').then(res => {
-    if (res.data?.[0]?.id) members.value = [...members.value, { id: res.data[0].id, ...payload }]
-    return res
-  }))
+  const ok = await saveLinks(Object.fromEntries(names.map(n => [n, NOT_MEMBER])))
   isLinking.value = false
-  if (writeError) return notify('新增成員失敗：' + writeError)
-  // 這場若曾手動標成外援或指定別人，取消手動指定，改由名字自動對應
-  if (current.value?.member_links?.[player.name]) await setLink(player.name, '')
-  notify(`已新增成員「${player.name}」到${guildName(guildId)}。`, 'success')
+  if (ok) notify(`已將 ${names.length} 位玩家標記為外援。`, 'success')
 }
 
 // ---- 分享連結（沿用快速分析的 shared_reports，任何人不用登入即可查看） ----
@@ -685,6 +791,15 @@ onMounted(() => {
 .link-row.done .link-reason { color: var(--c-muted); }
 .link-row .btn-link { justify-self: start; color: var(--c-primary-text); }
 .link-select { border: 1px solid var(--c-border-strong); border-radius: 6px; padding: 5px 8px; font-size: 13px; max-width: 100%; }
+.link-pick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.link-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; flex-shrink: 0; }
+.link-row.picked .link-csv { color: var(--c-primary-text); }
+.bulk-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 8px; font-size: 12px; color: var(--c-text-2); }
+.bulk-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: bold; user-select: none; }
+.bulk-all input { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.bulk-count { color: var(--c-muted); }
+.bulk-count small { margin-left: 4px; color: var(--c-faint); font-size: 11px; }
+.bulk-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
 
 
@@ -715,6 +830,8 @@ onMounted(() => {
 @media (max-width: 640px) {
   .header-left { flex-direction: column; align-items: flex-start; gap: 8px; }
   .link-row { grid-template-columns: 1fr; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--c-border-soft); }
+  .bulk-actions { margin-left: 0; width: 100%; }
+  .bulk-count small { display: none; }
 }
 
 .btn-tool { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-2); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
