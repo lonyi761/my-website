@@ -138,7 +138,8 @@
                   <span>{{ p.name }} <small>{{ p.job }}</small></span>
                 </label>
                 <span v-else class="link-csv">{{ p.name }} <small>{{ p.job }}</small></span>
-                <span class="link-reason">{{ p.how === 'ambiguous' ? '有多位同名成員' : '找不到成員' }}</span>
+                <span v-if="p.how !== 'ambiguous' && otherGuildsByName[p.name]" class="link-reason elsewhere" title="本幫找不到，但其他幫會有同名成員：可能是他幫的人，或戰績傳到了別的幫會的聯賽">{{ otherGuildsByName[p.name].join('、') }}有同名成員</span>
+                <span v-else class="link-reason">{{ p.how === 'ambiguous' ? '有多位同名成員' : '找不到成員' }}</span>
                 <select v-if="canEdit" class="link-select" :disabled="isLinking" @change="onLinkChoice(p, $event)">
                   <option value="">選擇成員…</option>
                   <option :value="NOT_MEMBER">非幫會成員（外援）</option>
@@ -336,6 +337,27 @@ const teamOfPlayer = (name) => {
   if (rosterPlacement.value.substitutes.has(id)) return '候補'
   return ''
 }
+
+// 未對應玩家 → 其他幫會有同名（或曾用名）成員的幫會名稱；沒有的不列出
+const otherGuildsByName = computed(() => {
+  const ownGuild = props.leagueItem.guild_id
+  const index = new Map()
+  members.value.filter(m => m.guild_id !== ownGuild).forEach(m => {
+    ;[m.name, ...(m.former_names || [])].forEach(n => {
+      const key = normalizeName(n)
+      if (!key) return
+      const set = index.get(key) || new Set()
+      set.add(m.guild_id)
+      index.set(key, set)
+    })
+  })
+  const result = {}
+  attendance.value.unlinked.forEach(p => {
+    const ids = index.get(normalizeName(p.name))
+    if (ids) result[p.name] = [...ids].map(guildName)
+  })
+  return result
+})
 
 // 成員對應的批次勾選（只限未對應的玩家）
 const selectedNames = ref([])
@@ -578,7 +600,13 @@ const createSelectedMembers = async () => {
   if (!toAdd.length) return notify(`勾選的玩家在${guildName(guildId)}都已有同名成員，請用右側選單個別指定。`, 'warning')
   const preview = toAdd.slice(0, 10).map(p => p.name).join('、') + (toAdd.length > 10 ? ` 等 ${toAdd.length} 人` : '')
   const skipNote = skipped ? `\n\n已有同名成員的 ${skipped} 位會略過，請用右側選單個別指定。` : ''
-  if (!confirm(`要把 ${toAdd.length} 位玩家新增為${guildName(guildId)}的成員嗎？\n\n${preview}${skipNote}`)) return
+  // 他幫已有同名成員：多半是戰績傳到別的幫會的聯賽，新增會變成重複的成員
+  const elsewhere = toAdd.filter(p => otherGuildsByName.value[p.name])
+  const elsewhereGuilds = [...new Set(elsewhere.flatMap(p => otherGuildsByName.value[p.name]))].join('、')
+  const elsewhereNote = elsewhere.length
+    ? `\n\n⚠ 其中 ${elsewhere.length} 位在${elsewhereGuilds}已有同名成員，可能不是${guildName(guildId)}的人（例如戰績上傳到了別的幫會的聯賽）。若是他幫的人，請取消，改用右側選單指定或標記外援。`
+    : ''
+  if (!confirm(`要把 ${toAdd.length} 位玩家新增為${guildName(guildId)}的成員嗎？\n\n${preview}${skipNote}${elsewhereNote}`)) return
   if (!(await insertMembersFromPlayers(toAdd))) return
   notify(`已新增 ${toAdd.length} 位成員到${guildName(guildId)}${skipped ? `，略過 ${skipped} 位同名玩家` : ''}。`, 'success')
 }
@@ -789,6 +817,7 @@ onMounted(() => {
 .link-csv small { color: var(--c-faint); font-weight: normal; }
 .link-reason { font-size: 12px; color: var(--c-warn-text); }
 .link-row.done .link-reason { color: var(--c-muted); }
+.link-reason.elsewhere { color: var(--c-danger-text); cursor: help; }
 .link-row .btn-link { justify-self: start; color: var(--c-primary-text); }
 .link-select { border: 1px solid var(--c-border-strong); border-radius: 6px; padding: 5px 8px; font-size: 13px; max-width: 100%; }
 .link-pick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
