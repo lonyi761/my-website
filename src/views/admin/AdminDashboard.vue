@@ -157,7 +157,7 @@
         勾選後立即儲存。勾選「可編輯」會自動加上「可查看」；取消「可查看」會一併取消該幫會的「可編輯」。
         幫會名稱可能重複，請以右側編碼確認。<template v-if="isScoped">你只能增減自己管理範圍內的幫會。</template>
       </p>
-      <table class="admin-table">
+      <table class="admin-table align-top">
         <thead>
           <tr>
             <th width="150">帳號</th>
@@ -211,7 +211,7 @@
         以及屬於這些幫會或尚未指派幫會的帳號；只能指派範圍內幫會的權限，不能指派總管理員、也不能修改任何人的管理範圍。
         帳號的到期日、停權與刪除，只限所有幫會都在其範圍內的帳號。
       </p>
-      <table class="admin-table">
+      <table class="admin-table align-top">
         <thead>
           <tr>
             <th width="150">總管理員</th>
@@ -259,15 +259,16 @@
               </template>
             </td>
             <td class="preview-cell">
-              <template v-if="userScope(admin) === null">全部幫會、全部帳號</template>
-              <template v-else>
-                {{ scopeGuildCount(admin) }} 個幫會、{{ scopePreviewUsers(admin).length }} 個帳號
-                <div class="preview-names" :title="scopePreviewUsers(admin).map(getUserDisplayName).join('、')">
-                  {{ scopePreviewUsers(admin).map(getUserDisplayName).join('、') || '—' }}
-                </div>
-              </template>
-              <span v-if="saving[admin.id]" class="save-state"><i class="mdi mdi-loading mdi-spin"></i></span>
-              <span v-else-if="savedAt[admin.id]" class="save-state ok"><i class="mdi mdi-check"></i> 已儲存</span>
+              <!-- 儲存狀態放在同一行，避免列高變動讓左邊的幫會選單跟著移動 -->
+              <div class="preview-head">
+                <span v-if="userScope(admin) === null">全部幫會、全部帳號</span>
+                <span v-else>{{ scopeGuildCount(admin) }} 個幫會、{{ scopePreviewUsers(admin).length }} 個帳號</span>
+                <span v-if="saving[admin.id]" class="save-state"><i class="mdi mdi-loading mdi-spin"></i></span>
+                <span v-else-if="savedAt[admin.id]" class="save-state ok"><i class="mdi mdi-check"></i> 已儲存</span>
+              </div>
+              <div v-if="userScope(admin) !== null" class="preview-names" :title="scopePreviewUsers(admin).map(getUserDisplayName).join('、')">
+                {{ scopePreviewUsers(admin).map(getUserDisplayName).join('、') || '—' }}
+              </div>
             </td>
           </tr>
           <tr v-if="superAdmins.length === 0">
@@ -789,6 +790,9 @@ onMounted(fetchData)
 .scope-select.mode-limited { color: var(--c-warn-text); }
 .guild-summary:disabled { cursor: default; }
 .preview-cell { font-size: 12px; color: var(--c-text-2); }
+.preview-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 選單與預覽固定靠上：選取幫會後預覽變長時，選單位置不變 */
+.admin-table.align-top td { vertical-align: top; }
 .preview-names { color: var(--c-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 .save-cell { white-space: nowrap; }
