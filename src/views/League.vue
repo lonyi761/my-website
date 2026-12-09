@@ -32,7 +32,7 @@
 
             <select v-model="filterParticipant" class="filter-select-sm">
               <option value="">授權幫會</option>
-              <option v-for="g in accessibleGuildList" :key="g.id" :value="g.name">{{ g.name }}</option>
+              <option v-for="g in accessibleGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
 
             <select v-model="filterSort" class="filter-select-sm">
@@ -182,8 +182,8 @@
 
             <div class="form-row margin-v">
               <label><span class="req">*</span>授權幫會：</label>
-              <select v-model="leagueForm.participant" class="select-field flex-1">
-                <option v-for="g in editableGuildList" :key="g.id" :value="g.name">{{ g.name }}</option>
+              <select v-model="leagueForm.guildId" class="select-field flex-1">
+                <option v-for="g in editableGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
             </div>
 
@@ -375,7 +375,7 @@ const leagueForm = ref({
   date: new Date().toISOString().split('T')[0],
   time: '20:00',
   matchesCount: 2,
-  participant: '',
+  guildId: '',
   notes: ''
 })
 
@@ -436,8 +436,8 @@ const fetchLeaguesFromDB = async () => {
   const { data: guildsData } = await supabase.from('guilds').select('*')
   if (guildsData) {
     allGuilds.value = guildsData
-    if (editableGuildList.value.length > 0 && !leagueForm.value.participant) {
-      leagueForm.value.participant = editableGuildList.value[0].name
+    if (editableGuildList.value.length > 0 && !leagueForm.value.guildId) {
+      leagueForm.value.guildId = editableGuildList.value[0].id
     }
   }
 
@@ -476,7 +476,7 @@ const filteredLeagueList = computed(() => {
     const hasPermission = userProfile.value?.role === 'super_admin' || accessibleGuildIds.includes(item.guild_id)
     const matchTitle = !filterTitle.value || item.title.includes(filterTitle.value)
     const matchType = !filterType.value || item.type === filterType.value
-    const matchParticipant = !filterParticipant.value || item.participant === filterParticipant.value
+    const matchParticipant = !filterParticipant.value || item.guild_id === filterParticipant.value
     return hasPermission && matchTitle && matchType && matchParticipant
   })
 })
@@ -647,7 +647,7 @@ const openCreateView = () => {
     date: new Date().toISOString().split('T')[0],
     time: '20:00',
     matchesCount: 2,
-    participant: editableGuildList.value[0].name,
+    guildId: editableGuildList.value[0].id,
     notes: ''
   }
   currentView.value = 'form'
@@ -662,7 +662,7 @@ const openEditLeagueModal = (item) => {
     date: datePart || '2026-10-24',
     time: timePart || '20:00',
     matchesCount: item.matchesCount || 1,
-    participant: item.participant,
+    guildId: item.guild_id,
     notes: item.notes || ''
   }
   currentView.value = 'form'
@@ -671,7 +671,7 @@ const openEditLeagueModal = (item) => {
 const saveLeagueForm = async () => {
   if (!leagueForm.value.title.trim()) return notify('請輸入聯賽名稱！')
 
-  const targetGuild = allGuilds.value.find(g => g.name === leagueForm.value.participant)
+  const targetGuild = allGuilds.value.find(g => g.id === leagueForm.value.guildId)
   if (!targetGuild) return notify('請選擇有效的授權幫會！')
 
   isSaving.value = true
@@ -725,7 +725,7 @@ const confirmDeleteLeague = async (item) => {
 }
 
 // 戰績總覽預設顯示列表上篩選中的幫會
-const overviewDefaultGuildId = computed(() => accessibleGuildList.value.find(g => g.name === filterParticipant.value)?.id || accessibleGuildList.value[0]?.id || '')
+const overviewDefaultGuildId = computed(() => accessibleGuildList.value.find(g => g.id === filterParticipant.value)?.id || accessibleGuildList.value[0]?.id || '')
 
 const openStatsView = (item) => {
   activeLeagueForStats.value = item

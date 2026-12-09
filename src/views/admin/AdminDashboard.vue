@@ -106,8 +106,9 @@
                   </div>
 
                   <div v-if="activeDropdownKey === (user.id + '_view')" class="picker-dropdown">
+                    <input v-model="pickerKeyword" class="picker-search" placeholder="搜尋幫會名稱或編碼" />
                     <div 
-                      v-for="g in allGuilds" 
+                      v-for="g in pickerGuilds" 
                       :key="'v_' + g.id" 
                       class="dropdown-checkbox-item"
                       @click="toggleGuildSelection(user, g.id, 'view')"
@@ -118,8 +119,10 @@
                         @click.stop="toggleGuildSelection(user, g.id, 'view')"
                       />
                       <span>{{ g.name }}</span>
+                      <span class="guild-code">{{ g.code }}</span>
                     </div>
                     <div v-if="allGuilds.length === 0" class="empty-hint">暫無幫會資料</div>
+                    <div v-else-if="pickerGuilds.length === 0" class="empty-hint">找不到符合的幫會</div>
                   </div>
                 </div>
               </td>
@@ -136,8 +139,9 @@
                   </div>
 
                   <div v-if="activeDropdownKey === (user.id + '_edit')" class="picker-dropdown">
+                    <input v-model="pickerKeyword" class="picker-search" placeholder="搜尋幫會名稱或編碼" />
                     <div 
-                      v-for="g in allGuilds" 
+                      v-for="g in pickerGuilds" 
                       :key="'e_' + g.id" 
                       class="dropdown-checkbox-item"
                       @click="toggleGuildSelection(user, g.id, 'edit')"
@@ -148,11 +152,54 @@
                         @click.stop="toggleGuildSelection(user, g.id, 'edit')"
                       />
                       <span>{{ g.name }}</span>
+                      <span class="guild-code">{{ g.code }}</span>
                     </div>
                     <div v-if="allGuilds.length === 0" class="empty-hint">暫無幫會資料</div>
+                    <div v-else-if="pickerGuilds.length === 0" class="empty-hint">找不到符合的幫會</div>
                   </div>
                 </div>
               </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 區塊三：幫會清單與編碼 -->
+    <div class="admin-section-card margin-t">
+      <div class="section-header">
+        <h3><i class="mdi mdi-identifier margin-r"></i> 幫會清單與編碼</h3>
+        <span class="count-badge">共 {{ allGuilds.length }} 個</span>
+        <span class="sub-hint">幫會名稱可重複，指派權限時請以編碼確認；編碼只在此控制台顯示</span>
+        <input v-model="guildListKeyword" class="list-search" placeholder="搜尋名稱、編碼或建立者" />
+      </div>
+
+      <div class="table-container margin-t">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th width="90">編碼</th>
+              <th>幫會名稱</th>
+              <th width="140">建立者</th>
+              <th width="130">建立時間</th>
+              <th>可編輯的帳號</th>
+              <th>僅可查看的帳號</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="g in guildRows" :key="'g_' + g.id">
+              <td><span class="guild-code">{{ g.code || '—' }}</span></td>
+              <td class="font-bold">
+                {{ g.name }}
+                <span v-if="g.sameNameCount > 1" class="dup-tag" :title="'共有 ' + g.sameNameCount + ' 個幫會使用這個名稱'">重名 ×{{ g.sameNameCount }}</span>
+              </td>
+              <td>{{ g.creatorName }}</td>
+              <td>{{ formatDate(g.created_at) }}</td>
+              <td class="text-green">{{ g.editorNames || '—' }}</td>
+              <td>{{ g.viewerNames || '—' }}</td>
+            </tr>
+            <tr v-if="guildRows.length === 0">
+              <td colspan="6" class="empty-hint text-center">{{ allGuilds.length === 0 ? '暫無幫會資料' : '找不到符合的幫會' }}</td>
             </tr>
           </tbody>
         </table>
@@ -180,7 +227,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { notify } from '../../utils/notify'
 
@@ -190,6 +237,8 @@ const userList = ref([])
 const currentUserId = ref(null)
 const allGuilds = ref([])
 const activeDropdownKey = ref(null)
+const pickerKeyword = ref('')
+const guildListKeyword = ref('')
 
 // 刪除確認 Modal
 const showConfirmModal = ref(false)
@@ -212,7 +261,39 @@ const executeConfirmAction = () => {
 const toggleDropdown = (userId, type) => {
   const key = `${userId}_${type}`
   activeDropdownKey.value = activeDropdownKey.value === key ? null : key
+  pickerKeyword.value = ''
 }
+
+// 幫會名稱可重複，以編碼（例：G0012）區分；名稱或編碼皆可搜尋
+const guildMatches = (g, keyword) => {
+  const k = keyword.trim().toLowerCase()
+  return !k || (g.name || '').toLowerCase().includes(k) || (g.code || '').toLowerCase().includes(k)
+}
+const guildLabel = (g) => g.code ? `${g.name}（${g.code}）` : g.name
+
+const pickerGuilds = computed(() => allGuilds.value.filter(g => guildMatches(g, pickerKeyword.value)))
+
+const guildRows = computed(() => {
+  const nameCount = new Map()
+  allGuilds.value.forEach(g => nameCount.set(g.name, (nameCount.get(g.name) || 0) + 1))
+  const keyword = guildListKeyword.value.trim().toLowerCase()
+
+  return allGuilds.value
+    .map(g => {
+      const creator = userList.value.find(u => u.id === g.created_by)
+      const others = userList.value.filter(u => u.role !== 'super_admin')
+      const editors = others.filter(u => isGuildInArray(u.edit_guild_ids, g.id))
+      const viewers = others.filter(u => !isGuildInArray(u.edit_guild_ids, g.id) && isGuildInArray(u.view_guild_ids, g.id))
+      return {
+        ...g,
+        sameNameCount: nameCount.get(g.name) || 1,
+        creatorName: creator ? getUserDisplayName(creator) : (g.created_by ? '（已刪除的帳號）' : '—'),
+        editorNames: editors.map(getUserDisplayName).join('、'),
+        viewerNames: viewers.map(getUserDisplayName).join('、')
+      }
+    })
+    .filter(g => guildMatches(g, keyword) || g.creatorName.toLowerCase().includes(keyword))
+})
 
 const fetchData = async () => {
   const { data: { session } } = await supabase.auth.getSession()
@@ -255,7 +336,7 @@ const getAssignedGuildNames = (guildIdsArr) => {
   if (!Array.isArray(guildIdsArr) || guildIdsArr.length === 0) return '未指派幫會 (點擊選擇)'
   const names = allGuilds.value
     .filter(g => guildIdsArr.includes(g.id))
-    .map(g => g.name)
+    .map(guildLabel)
   return names.length > 0 ? names.join('、') : '未指派幫會 (點擊選擇)'
 }
 
@@ -412,6 +493,11 @@ onMounted(() => {
 .dropdown-checkbox-item { display: flex; align-items: center; gap: 8px; padding: 6px 12px; cursor: pointer; transition: background 0.15s; }
 .dropdown-checkbox-item:hover { background: var(--c-primary-soft); }
 .empty-hint { padding: 8px 12px; color: var(--c-faint); font-size: 12px; }
+.picker-search { display: block; box-sizing: border-box; width: calc(100% - 16px); margin: 4px 8px 6px; padding: 5px 8px; border: 1px solid var(--c-border-strong); border-radius: 4px; background: var(--c-surface); color: var(--c-text); font-size: 12px; outline: none; }
+.guild-code { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: var(--c-muted); background: var(--c-surface-3); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.dup-tag { margin-left: 6px; font-size: 10px; font-weight: bold; color: var(--c-warn-text); background: var(--c-warn-soft); padding: 1px 6px; border-radius: 8px; }
+.list-search { margin-left: auto; padding: 5px 8px; border: 1px solid var(--c-border-strong); border-radius: 4px; background: var(--c-surface); color: var(--c-text); font-size: 12px; outline: none; width: 200px; }
+.text-green { color: var(--c-success-text); }
 
 .status-cell-group { display: flex; align-items: center; }
 .status-tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }

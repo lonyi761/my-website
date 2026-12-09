@@ -10,7 +10,7 @@
       <aside class="guild-sidebar">
         <div class="sidebar-header">
           <h3>授權幫會</h3>
-          <button v-if="isSuperAdmin" class="btn-add-guild" @click="openAddGuildModal">+ 新增幫會</button>
+          <button class="btn-add-guild" :disabled="isCreatingGuild" @click="openAddGuildModal">+ 新增幫會</button>
         </div>
         <ul class="guild-list">
           <li 
@@ -21,7 +21,7 @@
           >
             <div class="guild-info">
               <span class="guild-name">{{ guild.name }}</span>
-              <span class="guild-count">{{ getGuildMemberCount(guild.name) }} 人</span>
+              <span class="guild-count">{{ getGuildMemberCount(guild.id) }} 人</span>
             </div>
             <div v-if="canEditGuild(guild.id)" class="guild-actions" @click.stop>
               <button class="btn-icon-sm" @click="openEditGuildModal(guild)" title="幫會設定">
@@ -31,7 +31,7 @@
           </li>
         </ul>
         <div v-if="accessibleGuildList.length === 0" class="no-guild-hint">
-          尚未擁有任何幫會權限，請聯繫總管理員指派幫會。
+          尚未擁有任何幫會權限。可點右上「+ 新增幫會」建立自己的幫會，或聯繫總管理員指派。
         </div>
       </aside>
 
@@ -303,8 +303,8 @@
 
             <div class="form-row">
               <label>所屬幫會：</label>
-              <select v-model="memberForm.guild">
-                <option v-for="g in accessibleGuildList" :key="g.id" :value="g.name">{{ g.name }}</option>
+              <select v-model="memberForm.guildId">
+                <option v-for="g in accessibleGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
 
               <label class="margin-l">幫眾狀態：</label>
@@ -397,7 +397,7 @@
             <label>導入到幫會：</label>
             <select v-model="importTargetGuild" :disabled="isImporting || isImportComplete || isParsingImage">
               <option value="" disabled>-- 請選擇匯入幫會 --</option>
-              <option v-for="g in editableGuildList" :key="g.id" :value="g.name">{{ g.name }}</option>
+              <option v-for="g in editableGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
             </select>
           </div>
 
@@ -511,7 +511,7 @@
             <div class="form-row margin-v">
               <label>移動到幫會：</label>
               <select v-model="batchTargetGuild">
-                <option v-for="g in editableGuildList" :key="g.id" :value="g.name">{{ g.name }}</option>
+                <option v-for="g in editableGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
               <button class="btn-secondary margin-l" @click="handleBatchMove">套用移動</button>
             </div>
@@ -692,11 +692,11 @@ const editingMemberId = ref(null)
 
 const memberForm = ref({
   name: '', formerNames: [], schools: ['鐵衣'], currentSchool: '鐵衣',
-  hasGodlyWeapon: false, guild: '', status: '幫眾', contact: '', notes: '', tether: '', rolePrefList: []
+  hasGodlyWeapon: false, guildId: '', status: '幫眾', contact: '', notes: '', tether: '', rolePrefList: []
 })
 
 const showImportModal = ref(false)
-const importTargetGuild = ref('')
+const importTargetGuild = ref('') // 幫會 ID
 const fileInput = ref(null)
 const ocrPreviewList = ref([])
 const isParsingImage = ref(false)
@@ -708,7 +708,8 @@ const isImportComplete = ref(false)
 const importSummaryText = ref('')
 
 const showBatchModal = ref(false)
-const batchTargetGuild = ref('')
+const batchTargetGuild = ref('') // 幫會 ID
+const isCreatingGuild = ref(false)
 const isBatchProcessing = ref(false)
 const batchProgress = ref(0)
 const batchStatusText = ref('')
@@ -792,7 +793,7 @@ const fetchCloudData = async () => {
       if (!currentGuildId.value || !accessibleGuildList.value.find(g => g.id === currentGuildId.value)) {
         currentGuildId.value = accessibleGuildList.value[0].id
       }
-      if (!batchTargetGuild.value && editableGuildList.value.length > 0) batchTargetGuild.value = editableGuildList.value[0].name
+      if (!batchTargetGuild.value && editableGuildList.value.length > 0) batchTargetGuild.value = editableGuildList.value[0].id
     }
   }
 
@@ -807,6 +808,7 @@ const fetchCloudData = async () => {
       schools: m.schools || [m.current_school],
       currentSchool: m.current_school,
       hasGodlyWeapon: m.has_godly_weapon || false,
+      guildId: m.guild_id,
       guild: getGuildNameById(m.guild_id),
       status: m.status || '幫眾',
       contact: m.contact || '',
@@ -830,11 +832,6 @@ const getGuildNameById = (guildId) => {
   return found ? found.name : ''
 }
 
-const getGuildIdByName = (guildName) => {
-  const found = allGuilds.value.find(g => g.name === guildName)
-  return found ? found.id : null
-}
-
 const currentGuildName = computed(() => {
   const g = accessibleGuildList.value.find(item => item.id === currentGuildId.value)
   return g ? g.name : ''
@@ -844,7 +841,7 @@ const filteredMembers = computed(() => {
   if (!currentGuildName.value) return []
   
   let list = members.value.filter(m => {
-    const matchGuild = m.guild === currentGuildName.value
+    const matchGuild = m.guildId === currentGuildId.value
     const matchSearch = !searchQuery.value || m.name.toLowerCase().includes(searchQuery.value.toLowerCase())
     
     // 流派快篩：開啟「顯示副職」時比對全流派（含副流派），未開啟時僅比對當前主流派
@@ -887,7 +884,7 @@ const filteredMembers = computed(() => {
   return list
 })
 
-const getGuildMemberCount = (guildName) => members.value.filter(m => m.guild === guildName).length
+const getGuildMemberCount = (guildId) => members.value.filter(m => m.guildId === guildId).length
 
 const getSchoolInfo = (schoolName) => {
   const found = availableSchools.value.find(s => s.name === schoolName)
@@ -940,14 +937,21 @@ const quickSwitchStatus = async (member, status) => {
 }
 
 const openAddGuildModal = async () => {
-  const name = prompt('請輸入新幫會名稱：')
-  if (name && name.trim()) {
-    const { data: newGuild, error } = await supabase.from('guilds').insert([{ name: name.trim() }]).select().single()
+  if (isCreatingGuild.value) return
+  const name = (prompt('請輸入新幫會名稱：') || '').trim()
+  if (!name) return
+  if (name.length > 30) return notify('幫會名稱最多 30 個字。')
+
+  // 由資料庫函式建立幫會，並把新幫會加入建立者的可查看、可編輯權限
+  isCreatingGuild.value = true
+  try {
+    const { data, error } = await supabase.rpc('create_guild', { guild_name: name })
     if (error) return notify('新增幫會失敗：' + error.message)
-    if (newGuild) {
-      await fetchCloudData()
-      currentGuildId.value = newGuild.id
-    }
+    const newGuild = Array.isArray(data) ? data[0] : data
+    await fetchCloudData()
+    if (newGuild?.id) currentGuildId.value = newGuild.id
+  } finally {
+    isCreatingGuild.value = false
   }
 }
 
@@ -1012,7 +1016,7 @@ const openMemberModal = (member = null) => {
     editingMemberId.value = null
     memberForm.value = {
       name: '', formerNames: [], schools: ['鐵衣'], currentSchool: '鐵衣',
-      hasGodlyWeapon: false, guild: currentGuildName.value || accessibleGuildList.value[0]?.name || '',
+      hasGodlyWeapon: false, guildId: currentGuildId.value || accessibleGuildList.value[0]?.id || '',
       status: '幫眾', contact: '', notes: '', tether: '', rolePrefList: []
     }
   }
@@ -1025,16 +1029,17 @@ const saveMember = async () => {
   if (memberForm.value.schools.length === 0) return notify('請至少選擇一個流派！')
 
   const isDuplicateInSameGuild = members.value.some(m => 
-    m.guild === memberForm.value.guild && 
+    m.guildId === memberForm.value.guildId && 
     m.name.trim().toLowerCase() === cleanName.toLowerCase() &&
     m.id !== editingMemberId.value
   )
 
   if (isDuplicateInSameGuild) {
-    return notify(`幫會【${memberForm.value.guild}】中已存在角色名「${cleanName}」，請勿重複新增！`)
+    return notify(`幫會【${getGuildNameById(memberForm.value.guildId)}】中已存在角色名「${cleanName}」，請勿重複新增！`)
   }
 
-  const targetGuildId = getGuildIdByName(memberForm.value.guild)
+  const targetGuildId = memberForm.value.guildId
+  if (!targetGuildId) return notify('請選擇所屬幫會！')
   const cleanFormerNames = (memberForm.value.formerNames || []).map(n => n.trim()).filter(Boolean)
 
   const { data: { session } } = await supabase.auth.getSession()
@@ -1271,12 +1276,13 @@ const confirmImport = async () => {
 
   if (!importTargetGuild.value) return notify('請選擇要匯入的幫會！')
 
-  const targetGuildId = getGuildIdByName(importTargetGuild.value)
-  if (!targetGuildId) return notify('請選擇有效的所屬幫會！')
+  const targetGuildId = importTargetGuild.value
+  const targetGuildName = getGuildNameById(targetGuildId)
+  if (!targetGuildName) return notify('請選擇有效的所屬幫會！')
 
   const existingNamesInTargetGuild = new Set(
     members.value
-      .filter(m => m.guild === importTargetGuild.value)
+      .filter(m => m.guildId === targetGuildId)
       .map(m => m.name.trim().toLowerCase())
   )
 
@@ -1296,14 +1302,14 @@ const confirmImport = async () => {
   })
 
   if (toImportList.length === 0) {
-    notify(`名單中的所有成員 (${skippedCount} 人) 已存在於【${importTargetGuild.value}】中，無須重複導入！`)
+    notify(`名單中的所有成員 (${skippedCount} 人) 已存在於【${targetGuildName}】中，無須重複導入！`)
     return
   }
 
   isImporting.value = true
   isImportComplete.value = false
   importProgress.value = 0
-  importStatusText.value = `準備寫入【${importTargetGuild.value}】(共 ${toImportList.length} 人)...`
+  importStatusText.value = `準備寫入【${targetGuildName}】(共 ${toImportList.length} 人)...`
 
   const total = toImportList.length
   const { data: { session } } = await supabase.auth.getSession()
@@ -1324,7 +1330,7 @@ const confirmImport = async () => {
 
   isImporting.value = false
   isImportComplete.value = true
-  importSummaryText.value = `導入完成！成功新增 ${successCount} 人至【${importTargetGuild.value}】${skippedCount > 0 ? ` (自動跳過幫會內重複 ${skippedCount} 人)` : ''}。${successCount < total ? ` 另有 ${total - successCount} 人失敗（可能沒有權限）。` : ''}`
+  importSummaryText.value = `導入完成！成功新增 ${successCount} 人至【${targetGuildName}】${skippedCount > 0 ? ` (自動跳過幫會內重複 ${skippedCount} 人)` : ''}。${successCount < total ? ` 另有 ${total - successCount} 人失敗（可能沒有權限）。` : ''}`
 
   await fetchCloudData()
 }
@@ -1397,7 +1403,8 @@ const handleBatchUpdateAttributes = async () => {
 
 const handleBatchMove = async () => {
   if (selectedMemberIds.value.length === 0 || isBatchProcessing.value) return
-  const targetGuildId = getGuildIdByName(batchTargetGuild.value)
+  const targetGuildId = batchTargetGuild.value
+  if (!targetGuildId) return notify('請選擇要移動到的幫會！')
 
   isBatchProcessing.value = true
   isBatchComplete.value = false
@@ -1410,7 +1417,7 @@ const handleBatchMove = async () => {
 
   isBatchProcessing.value = false
   isBatchComplete.value = true
-  batchSummaryText.value = `批量移動完成！成功轉移 ${moveCount} 名成員至【${batchTargetGuild.value}】。${moveCount < total ? ` 另有 ${total - moveCount} 人失敗（可能沒有權限）。` : ''}`
+  batchSummaryText.value = `批量移動完成！成功轉移 ${moveCount} 名成員至【${getGuildNameById(targetGuildId)}】。${moveCount < total ? ` 另有 ${total - moveCount} 人失敗（可能沒有權限）。` : ''}`
 
   selectedMemberIds.value = []
   await fetchCloudData()
@@ -1449,6 +1456,7 @@ onMounted(fetchCloudData)
 .sidebar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
 .sidebar-header h3 { margin: 0; font-size: 15px; color: var(--c-text); }
 .btn-add-guild { background: none; border: none; color: #3b82f6; cursor: pointer; font-size: 12px; font-weight: bold; }
+.btn-add-guild:disabled { opacity: 0.5; cursor: wait; }
 .guild-list { list-style: none; padding: 0; margin: 0; }
 .guild-item { padding: 10px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; transition: background 0.2s; }
 .guild-item.active, .guild-item:hover { background: var(--c-primary-soft); color: var(--c-primary-text); font-weight: bold; }
