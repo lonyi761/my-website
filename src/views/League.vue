@@ -351,6 +351,7 @@ import MatchStats from './league/MatchStats.vue'
 import GuildStatsOverview from './league/GuildStatsOverview.vue'
 import { isBenchEntry } from './league/rosterBench'
 import { notify } from '../utils/notify'
+import { canViewGuild, canEditGuild, viewableGuilds } from '../utils/permissions'
 
 const username = ref('VIP')
 const userProfile = ref(null)
@@ -393,23 +394,11 @@ const copyTargetTime = ref('20:00')
 const copyTargetTitle = ref('')
 const isCopying = ref(false)
 
-const accessibleGuildList = computed(() => {
-  if (!userProfile.value) return []
-  if (userProfile.value.role === 'super_admin') return allGuilds.value
-  
-  // 與成員頁一致：可查看＋可編輯的幫會
-  const viewIds = userProfile.value.view_guild_ids || userProfile.value.guild_ids || (userProfile.value.guild_id ? [userProfile.value.guild_id] : [])
-  const editIds = userProfile.value.edit_guild_ids || []
-  const userGuildIds = new Set([...viewIds, ...editIds])
-  return allGuilds.value.filter(g => userGuildIds.has(g.id))
-})
+// 與成員頁一致：可查看＋可編輯的幫會（總管理員依管理範圍）
+const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
 // 指定幫會是否具備【編輯權限】（資料庫也會擋，這裡負責隱藏按鈕）
-const canEditGuildId = (guildId) => {
-  if (!userProfile.value) return false
-  if (userProfile.value.role === 'super_admin') return true
-  return (userProfile.value.edit_guild_ids || []).includes(guildId)
-}
+const canEditGuildId = (guildId) => canEditGuild(userProfile.value, guildId)
 
 const editableGuildList = computed(() => allGuilds.value.filter(g => canEditGuildId(g.id)))
 
@@ -470,10 +459,8 @@ const fetchLeaguesFromDB = async () => {
 }
 
 const filteredLeagueList = computed(() => {
-  const accessibleGuildIds = accessibleGuildList.value.map(g => g.id)
-
   return leagueList.value.filter(item => {
-    const hasPermission = userProfile.value?.role === 'super_admin' || accessibleGuildIds.includes(item.guild_id)
+    const hasPermission = canViewGuild(userProfile.value, item.guild_id)
     const matchTitle = !filterTitle.value || item.title.includes(filterTitle.value)
     const matchType = !filterType.value || item.type === filterType.value
     const matchParticipant = !filterParticipant.value || item.guild_id === filterParticipant.value

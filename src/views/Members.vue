@@ -568,6 +568,7 @@ import { supabase } from '../utils/supabase'
 import { getWriteError } from '../utils/writeResult'
 import Navbar from '../components/layout/Navbar.vue'
 import { notify } from '../utils/notify'
+import { isSuperAdmin as isSuperAdminProfile, canEditGuild as canEditGuildFor, viewableGuilds, editableGuilds } from '../utils/permissions'
 import { uniqueList } from '../utils/uniqueList'
 import { SCHOOLS, SCHOOL_NAMES, getSchoolImg } from '../constants/schools'
 
@@ -721,35 +722,16 @@ const batchGodlyWeapon = ref('no_change')
 const batchStatus = ref('')
 const batchNotes = ref('')
 
-// 可查看幫會清單 (兼容查看權限與編輯權限)
-const accessibleGuildList = computed(() => {
-  if (!userProfile.value) return []
-  if (userProfile.value.role === 'super_admin') return allGuilds.value
+// 可查看幫會清單 (兼容查看權限與編輯權限；總管理員依管理範圍)
+const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
-  const viewIds = userProfile.value.view_guild_ids || userProfile.value.guild_ids || (userProfile.value.guild_id ? [userProfile.value.guild_id] : [])
-  const editIds = userProfile.value.edit_guild_ids || []
-  const combined = Array.from(new Set([...viewIds, ...editIds]))
+// 可編輯與匯入幫會清單 (僅限被指派編輯權限之幫會；總管理員依管理範圍)
+const editableGuildList = computed(() => editableGuilds(userProfile.value, allGuilds.value))
 
-  return allGuilds.value.filter(g => combined.includes(g.id))
-})
-
-// 可編輯與匯入幫會清單 (僅限被指派編輯權限之幫會)
-const editableGuildList = computed(() => {
-  if (!userProfile.value) return []
-  if (userProfile.value.role === 'super_admin') return allGuilds.value
-  const editIds = userProfile.value.edit_guild_ids || []
-  return allGuilds.value.filter(g => editIds.includes(g.id))
-})
-
-const isSuperAdmin = computed(() => userProfile.value?.role === 'super_admin')
+const isSuperAdmin = computed(() => isSuperAdminProfile(userProfile.value))
 
 // 指定幫會是否具備【編輯權限】
-const canEditGuild = (guildId) => {
-  if (!userProfile.value) return false
-  if (isSuperAdmin.value) return true
-  const editIds = userProfile.value.edit_guild_ids || []
-  return editIds.includes(guildId)
-}
+const canEditGuild = (guildId) => canEditGuildFor(userProfile.value, guildId)
 
 // 當前幫會是否具備【編輯權限】
 const canEditCurrentGuild = computed(() => canEditGuild(currentGuildId.value))

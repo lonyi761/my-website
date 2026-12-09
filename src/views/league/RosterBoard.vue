@@ -1155,6 +1155,7 @@ import RosterTableView from './components/RosterTableView.vue'
 import RosterBenchZone from './components/RosterBenchZone.vue'
 import { createEmptyBench, splitBenchFromTeams, mergeBenchIntoTeams } from './rosterBench'
 import { notify } from '../../utils/notify'
+import { canEditGuild } from '../../utils/permissions'
 import { uniqueList } from '../../utils/uniqueList'
 import { SCHOOLS, schoolBgMap, getSchoolImg } from '../../constants/schools'
 
@@ -1337,13 +1338,7 @@ const leagueInfo = computed(() => {
 const currentUserProfile = computed(() => props.userProfile || localUserProfile.value)
 
 // ★ 核心：當前使用者是否具備編輯該幫會陣容之權限 ★
-const canEditCurrentGuild = computed(() => {
-  const profile = currentUserProfile.value
-  if (!profile) return false
-  if (profile.role === 'super_admin') return true
-  const editIds = profile.edit_guild_ids || []
-  return currentGuildId.value ? editIds.includes(currentGuildId.value) : false
-})
+const canEditCurrentGuild = computed(() => canEditGuild(currentUserProfile.value, currentGuildId.value))
 
 const assignedMemberIds = computed(() => {
   const set = new Set()

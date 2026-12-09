@@ -46,6 +46,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '../utils/supabase'
+import { canEditGuild, viewableGuilds } from '../utils/permissions'
 import Navbar from '../components/layout/Navbar.vue'
 import RoleManagement from './preparation/RoleManagement.vue'
 import SkillManagement from './preparation/SkillManagement.vue'
@@ -61,21 +62,10 @@ const allGuilds = ref([])
 const selectedGuildId = ref(null)
 const isLoaded = ref(false)
 
-// 與成員頁一致：可查看＋可編輯的幫會
-const accessibleGuildList = computed(() => {
-  if (!userProfile.value) return []
-  if (userProfile.value.role === 'super_admin') return allGuilds.value
-  const viewIds = userProfile.value.view_guild_ids || userProfile.value.guild_ids || (userProfile.value.guild_id ? [userProfile.value.guild_id] : [])
-  const editIds = userProfile.value.edit_guild_ids || []
-  const ids = new Set([...viewIds, ...editIds])
-  return allGuilds.value.filter(g => ids.has(g.id))
-})
+// 與成員頁一致：可查看＋可編輯的幫會（總管理員依管理範圍）
+const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
-const canEditSelectedGuild = computed(() => {
-  if (!userProfile.value || !selectedGuildId.value) return false
-  if (userProfile.value.role === 'super_admin') return true
-  return (userProfile.value.edit_guild_ids || []).includes(selectedGuildId.value)
-})
+const canEditSelectedGuild = computed(() => canEditGuild(userProfile.value, selectedGuildId.value))
 
 const readStoredGuildId = () => {
   try { return localStorage.getItem(GUILD_STORAGE_KEY) } catch { return null }
@@ -99,7 +89,7 @@ const loadPage = async () => {
   // 優先使用上次選擇的幫會，否則選第一個有編輯權的，再不然選第一個可查看的
   const list = accessibleGuildList.value
   const stored = readStoredGuildId()
-  const firstEditable = list.find(g => (profile?.role === 'super_admin') || (profile?.edit_guild_ids || []).includes(g.id))
+  const firstEditable = list.find(g => canEditGuild(profile, g.id))
   selectedGuildId.value = list.find(g => g.id === stored)?.id || firstEditable?.id || list[0]?.id || null
   isLoaded.value = true
 }
