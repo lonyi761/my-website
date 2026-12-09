@@ -1685,24 +1685,26 @@ const saveNewMember = async () => {
   const cleanName = newMemberForm.value.name.trim()
   if (!cleanName) return notify('請輸入角色名！')
 
-  const { data: gData } = await supabase.from('guilds').select('id').eq('name', leagueInfo.value.guild).maybeSingle()
+  // 用本場聯賽的幫會 ID（幫會名稱可能重複，不能用名稱查）
+  const targetGuildId = currentGuildId.value
+  if (!targetGuildId) return notify('找不到本場聯賽的所屬幫會，無法新增成員。')
 
-  if (gData) {
-    const { error } = await supabase.from('guild_members').insert([{
-      guild_id: gData.id,
-      name: cleanName,
-      schools: newMemberForm.value.schools,
-      current_school: newMemberForm.value.currentSchool,
-      has_godly_weapon: newMemberForm.value.hasGodlyWeapon,
-      status: newMemberForm.value.status,
-      contact: newMemberForm.value.contact.trim(),
-      notes: newMemberForm.value.notes.trim(),
-      tether: newMemberForm.value.tether.trim(),
-      role_preference: newMemberForm.value.rolePrefList
-    }])
+  const { data: { session } } = await supabase.auth.getSession()
+  const { error } = await supabase.from('guild_members').insert([{
+    guild_id: targetGuildId,
+    created_by: session ? session.user.id : null,
+    name: cleanName,
+    schools: newMemberForm.value.schools,
+    current_school: newMemberForm.value.currentSchool,
+    has_godly_weapon: newMemberForm.value.hasGodlyWeapon,
+    status: newMemberForm.value.status,
+    contact: newMemberForm.value.contact.trim(),
+    notes: newMemberForm.value.notes.trim(),
+    tether: newMemberForm.value.tether.trim(),
+    role_preference: newMemberForm.value.rolePrefList
+  }])
 
-    if (error) return notify('新增成員失敗：' + error.message)
-  }
+  if (error) return notify('新增成員失敗：' + error.message)
 
   await fetchGuildMembersFromDB()
   showAddMemberModal.value = false
