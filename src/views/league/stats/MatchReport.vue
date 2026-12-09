@@ -33,7 +33,15 @@
         </button>
       </div>
       <div class="view-actions">
-        <button class="btn-tool" :disabled="isExporting" title="把目前畫面存成圖片（亮色）" @click="exportImage"><i class="mdi mdi-image-outline"></i> {{ isExporting ? '產生中...' : '導出圖片' }}</button>
+        <div ref="exportMenuWrap" class="export-menu-wrap">
+          <button class="btn-tool" :disabled="isExporting" title="把目前畫面存成圖片（可選亮色或暗色）" @click="exportMenuOpen = !exportMenuOpen">
+            <i class="mdi mdi-image-outline"></i> {{ isExporting ? '產生中...' : '導出圖片' }}<i class="mdi mdi-chevron-down"></i>
+          </button>
+          <div v-if="exportMenuOpen" class="export-menu">
+            <button class="export-menu-item" @click="exportImage('light')"><i class="mdi mdi-weather-sunny"></i> 亮色圖片</button>
+            <button class="export-menu-item" @click="exportImage('dark')"><i class="mdi mdi-weather-night"></i> 暗色圖片</button>
+          </div>
+        </div>
         <slot name="actions" />
       </div>
     </div>
@@ -87,7 +95,7 @@
 <script setup>
 // 單場戰績報告：計分板、雙方對比、雙方明細、導出圖片
 // 聯賽數據頁與快速分析、分享頁共用；聯賽專屬的出勤對照透過 extraViews＋extra 插槽加入
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { formatStat, STAT_FIELDS } from '../../../utils/matchStatsCsv'
 import { notify } from '../../../utils/notify'
 import PlayerStatsTable from './PlayerStatsTable.vue'
@@ -145,22 +153,35 @@ const formatDateTime = (value) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// 把計分板與目前檢視存成圖片（一律亮色，方便分享）
-const exportImage = async () => {
+// 導出圖片的配色選單：點選單以外的地方就收起
+const exportMenuWrap = ref(null)
+const exportMenuOpen = ref(false)
+const closeExportMenu = (e) => {
+  if (exportMenuOpen.value && !exportMenuWrap.value?.contains(e.target)) exportMenuOpen.value = false
+}
+onMounted(() => document.addEventListener('click', closeExportMenu))
+onBeforeUnmount(() => document.removeEventListener('click', closeExportMenu))
+
+// 圖片底色＝該主題的頁面底色（theme.css 的 --c-page）
+const EXPORT_BG = { light: '#f4f6f9', dark: '#0b1220' }
+
+// 把計分板與目前檢視存成圖片；配色可選亮色或暗色，與目前網站用哪個主題無關
+const exportImage = async (themeName) => {
+  exportMenuOpen.value = false
   if (!exportArea.value || isExporting.value) return
   isExporting.value = true
   try {
     const html2canvas = (await import('html2canvas')).default
     const canvas = await html2canvas(exportArea.value, {
       scale: 2,
-      backgroundColor: '#f4f6f9',
+      backgroundColor: EXPORT_BG[themeName],
       logging: false,
-      onclone: (doc) => { doc.documentElement.dataset.theme = 'light' }
+      onclone: (doc) => { doc.documentElement.dataset.theme = themeName }
     })
     const a = document.createElement('a')
     a.href = canvas.toDataURL('image/png')
     const viewLabel = views.value.find(v => v.key === view.value)?.label || ''
-    a.download = `${props.fileLabel}_${viewLabel}.png`
+    a.download = `${props.fileLabel}_${viewLabel}${themeName === 'dark' ? '_暗色' : ''}.png`
     a.click()
   } catch (err) {
     notify('導出圖片失敗：' + err.message)
@@ -213,6 +234,10 @@ defineExpose({ view })
 .btn-tool { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-2); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .btn-tool:hover { background: var(--c-surface-3); }
 .btn-tool:disabled { opacity: 0.6; cursor: not-allowed; }
+.export-menu-wrap { position: relative; }
+.export-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 100%; background: var(--c-surface); border: 1px solid var(--c-border-strong); border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,0.15); padding: 4px; display: flex; flex-direction: column; }
+.export-menu-item { border: none; background: none; color: var(--c-text-2); text-align: left; padding: 6px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.export-menu-item:hover { background: var(--c-surface-3); }
 
 /* 雙方對比 */
 .compare-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 14px; }

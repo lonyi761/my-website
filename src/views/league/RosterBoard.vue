@@ -191,6 +191,15 @@
             </div>
 
             <div class="export-control-section margin-b">
+              <div class="export-section-title">圖片配色</div>
+              <div class="export-theme-picker">
+                <button v-for="t in EXPORT_THEMES" :key="t.key" type="button" :class="['export-theme-btn', { active: exportTheme === t.key }]" @click="exportTheme = t.key">
+                  <i :class="['mdi', t.icon]"></i> {{ t.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="export-control-section margin-b">
               <div class="export-section-title">表頭</div>
               <div class="control-switch-item">
                 <span>顯示名稱</span>
@@ -243,7 +252,7 @@
           </div>
 
           <div class="export-preview-stage">
-            <div class="preview-canvas-paper">
+            <div class="preview-canvas-paper" :data-theme="exportTheme">
               <RosterMatrixView :showGodlyStar="showGodlyStar" 
                 v-if="layoutMode === 'matrix'"
                 :matrixTeams="exportFilteredTeams"
@@ -1155,6 +1164,7 @@ import RosterTableView from './components/RosterTableView.vue'
 import RosterBenchZone from './components/RosterBenchZone.vue'
 import { createEmptyBench, splitBenchFromTeams, mergeBenchIntoTeams } from './rosterBench'
 import { notify } from '../../utils/notify'
+import { theme } from '../../utils/theme'
 import { canEditGuild } from '../../utils/permissions'
 import { uniqueList } from '../../utils/uniqueList'
 import { SCHOOLS, schoolBgMap, getSchoolImg } from '../../constants/schools'
@@ -1230,6 +1240,14 @@ const exportHeaderTitleVisible = ref(true)
 const exportHeaderNoteVisible = ref(true)
 const exportVisibleTeamIds = ref([])
 const exportSubstitutesVisible = ref(true)
+// 導出圖片配色：預設跟目前網站主題相同，可在預覽側欄切換；預覽畫面會跟著變
+const exportTheme = ref('light')
+const EXPORT_THEMES = [
+  { key: 'light', label: '亮色', icon: 'mdi-weather-sunny' },
+  { key: 'dark', label: '暗色', icon: 'mdi-weather-night' }
+]
+// 圖片底色＝預覽紙的底色（theme.css 的 --c-surface）
+const EXPORT_PAPER_BG = { light: '#ffffff', dark: '#151e2e' }
 
 const showSwapSquadModal = ref(false)
 const swapOptions = ref({ name: true, zhineng: true, desc: true, template: true })
@@ -1602,6 +1620,7 @@ const openExportPreviewModal = () => {
   exportHeaderTitleVisible.value = true
   exportHeaderNoteVisible.value = true
   exportSubstitutesVisible.value = benchSeats.value.substitutes.length > 0
+  exportTheme.value = theme.value
   showExportModal.value = true
 }
 
@@ -1618,15 +1637,15 @@ const downloadExportImage = async () => {
     const canvas = await html2canvas(targetEl, {
       scale: 2,
       useCORS: true,
-      backgroundColor: '#ffffff',
-      logging: false,
-      onclone: (doc) => { doc.documentElement.dataset.theme = 'light' }
+      // 預覽紙本身帶 data-theme，複製出來的畫面也是同一套配色
+      backgroundColor: EXPORT_PAPER_BG[exportTheme.value],
+      logging: false
     })
-    
+
     const image = canvas.toDataURL('image/png')
     const link = document.createElement('a')
     link.href = image
-    link.download = `${leagueInfo.value.guild}_${leagueInfo.value.title}.png`
+    link.download = `${leagueInfo.value.guild}_${leagueInfo.value.title}${exportTheme.value === 'dark' ? '_暗色' : ''}.png`
     link.click()
 
     showExportModal.value = false
@@ -2508,6 +2527,10 @@ input:checked + .slider-sm:before { transform: translateX(14px); }
 .control-switch-item { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--c-text-2); font-weight: 500; }
 .team-switch-label { display: flex; align-items: center; gap: 6px; }
 .team-color-dot-sm { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.export-theme-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.export-theme-btn { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-2); border-radius: 6px; padding: 6px 0; font-size: 12px; cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 4px; }
+.export-theme-btn:hover { background: var(--c-surface-3); }
+.export-theme-btn.active { background: #3b82f6; border-color: #3b82f6; color: #ffffff; font-weight: bold; }
 
 .export-actions-bottom { display: flex; flex-direction: column; margin-top: auto; }
 .btn-lg { padding: 12px; font-size: 14px; font-weight: bold; }
