@@ -20,7 +20,7 @@
         <i :class="['mdi', theme === 'dark' ? 'mdi-weather-sunny' : 'mdi-weather-night']"></i>
       </button>
       <button v-if="isSuperAdmin" class="btn-admin-nav" @click="account.openAdminView()">
-        <i class="mdi mdi-cog-outline"></i> 總管理員控制台
+        <i class="mdi mdi-cog-outline"></i><span class="admin-label">總管理員控制台</span>
       </button>
 
     <div class="user-menu-wrapper" @click.stop="showDropdown = !showDropdown">
@@ -437,5 +437,25 @@ onMounted(() => {
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
+}
+
+.brand-title, .nav-item, .user-name, .btn-admin-nav { white-space: nowrap; }
+.medium-card { max-width: calc(100vw - 24px); box-sizing: border-box; }
+
+/* 手機／窄螢幕：品牌與右側按鈕一列，導航改到第二列並可左右滑動 */
+@media (max-width: 760px) {
+  .top-navbar { flex-wrap: wrap; height: auto; padding: 6px 12px 0; row-gap: 2px; }
+  .brand-title { font-size: 15px; }
+  .nav-right { gap: 6px; }
+  .btn-admin-nav { padding: 6px 8px; }
+  .btn-admin-nav .admin-label { display: none; }
+  .user-menu-wrapper { padding: 6px; }
+  .user-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+  .nav-links { order: 3; width: 100%; gap: 20px; overflow-x: auto; scrollbar-width: none; }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-item { padding: 10px 0; flex-shrink: 0; }
+}
+@media (max-width: 400px) {
+  .user-role-badge { display: none; }
 }
 </style>

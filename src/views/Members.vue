@@ -1640,4 +1640,21 @@ input:checked + .slider-sm:before { transform: translateX(14px); }
 .full-width { width: 100%; }
 .font-bold { font-weight: bold; }
 .text-gray { color: var(--c-muted); }
+
+.content-area { min-width: 0; }
+/* 手機／窄螢幕：幫會清單移到上方、可左右滑動；表格改為左右捲動，不再把字擠成直排 */
+@media (max-width: 760px) {
+  .members-main { flex-direction: column; margin: 12px auto; padding: 0 10px; gap: 12px; }
+  .guild-sidebar { width: auto; padding: 10px 12px; }
+  .sidebar-header { margin-bottom: 8px; }
+  .guild-list { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+  .guild-item { flex-shrink: 0; margin-bottom: 0; white-space: nowrap; border: 1px solid var(--c-border); }
+  .guild-info { gap: 8px; }
+  .content-area { padding: 12px; }
+  .toolbar { flex-wrap: wrap; gap: 8px; }
+  .left-actions { flex-wrap: wrap; }
+  .search-input { flex: 1; min-width: 140px; }
+  .school-filter-bar { align-items: flex-start; }
+  .data-table th, .data-table td { white-space: nowrap; }
+}
 </style>
