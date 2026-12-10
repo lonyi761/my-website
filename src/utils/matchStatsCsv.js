@@ -39,7 +39,7 @@ const splitSlash = (v) => {
 export const STAT_FIELDS = [
   { key: 'kills', label: '擊敗' },
   // 2026-12 改版後的「擊敗/清泉」：把對手打出清泉的次數，原本算在擊敗裡，現在分開記
-  { key: 'qq', label: '清泉' },
+  { key: 'qq', label: '清泉(殺)' },
   { key: 'assists', label: '助攻' },
   { key: 'pvp', label: '對玩家傷害' },
   { key: 'bld', label: '對建築傷害' },

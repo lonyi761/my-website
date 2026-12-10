@@ -286,7 +286,7 @@ const jobList = (jobs) => Object.entries(jobs).map(([job, count]) => ({ job, cou
 const MEMBER_METRICS = [
   { key: 'pvp', label: '玩家傷害' }, { key: 'bld', label: '建築傷害' },
   { key: 'heal', label: '治療' }, { key: 'tank', label: '承傷' },
-  { key: 'kills', label: '擊敗' }, { key: 'qq', label: '清泉' }, { key: 'assists', label: '助攻' },
+  { key: 'kills', label: '擊敗' }, { key: 'qq', label: '清泉(殺)' }, { key: 'assists', label: '助攻' },
   { key: 'heavy', label: '重傷' }, { key: 'feather', label: '復活' },
   { key: 'bone', label: '焚骨' }, { key: 'res', label: '資源' }
 ]
