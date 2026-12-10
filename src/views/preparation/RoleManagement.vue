@@ -181,8 +181,12 @@ const loadRolesFromDB = async () => {
   const dbPersonal = (data || []).filter(r => r.type === 'personal')
   const dbSquad = (data || []).filter(r => r.type === 'squad')
 
+  // 只在本幫會完全沒有任何職能時（第一次使用）才寫入預設；
+  // 否則刪光某一類後，預設會在下次載入時又被加回來
+  const firstUse = dbPersonal.length === 0 && dbSquad.length === 0
+
   // 若個人職能無紀錄，自動寫入預設值至 DB
-  if (dbPersonal.length === 0) {
+  if (firstUse) {
     const initPersonal = DEFAULT_PERSONAL_ROLES.map((name, idx) => ({
       guild_id: gId,
       name,
@@ -195,7 +199,7 @@ const loadRolesFromDB = async () => {
   }
 
   // 若小隊職能無紀錄，自動寫入預設值至 DB
-  if (dbSquad.length === 0) {
+  if (firstUse) {
     const initSquad = DEFAULT_SQUAD_ROLES.map((name, idx) => ({
       guild_id: gId,
       name,
@@ -231,7 +235,8 @@ const loadRolesFromDB = async () => {
       sortOrder: r.sort_order
     }))
   } else {
-    initDefaultState()
+    personalRoleList.value = []
+    squadRoleList.value = []
   }
 }
 
@@ -358,6 +363,9 @@ const deleteRole = (id) => {
           notify('刪除失敗：' + error)
           return
         }
+        // 預設職能另有一份跨幫會共用的同名資料，不一起刪的話排表等選單仍會出現
+        await supabase.from('preparation_roles').delete()
+          .is('guild_id', null).eq('type', roleCategory.value).eq('name', targetName)
       }
       await loadRolesFromDB()
     }

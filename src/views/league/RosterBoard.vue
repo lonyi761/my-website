@@ -1371,6 +1371,7 @@ import RosterTableView from './components/RosterTableView.vue'
 import RosterBenchZone from './components/RosterBenchZone.vue'
 import { createEmptyBench, splitBenchFromTeams, mergeBenchIntoTeams } from './rosterBench'
 import { notify } from '../../utils/notify'
+import { enabledRoleNames, enabledSkillNames } from '../../utils/prepOptions'
 import { theme } from '../../utils/theme'
 import { canEditGuild } from '../../utils/permissions'
 import { uniqueList } from '../../utils/uniqueList'
@@ -2006,11 +2007,10 @@ const fetchPrepDataFromDB = async (guildId) => {
     const { data: rData } = await rQuery
 
     if (rData && rData.length > 0) {
-      // 本幫會與共用設定常有同名項目，只保留一個
-      const pList = uniqueList(rData.filter(r => r.type === 'personal' && r.is_enabled !== false).map(r => r.name))
-      const sList = uniqueList(rData.filter(r => r.type === 'squad' && r.is_enabled !== false).map(r => r.name))
-      if (pList.length > 0) personalRoleOptions.value = pList
-      if (sList.length > 0) squadRoleOptions.value = sList
+      // 本幫會與共用設定常有同名項目：以本幫會那份為準（停用／刪除才會生效）
+      // 資料庫有該類資料時就照資料庫（即使全部停用），沒有才用內建預設
+      if (rData.some(r => r.type === 'personal')) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
+      if (rData.some(r => r.type === 'squad')) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
     }
 
     let sQuery = supabase.from('preparation_skills').select('*').order('sort_order', { ascending: true })
@@ -2018,13 +2018,10 @@ const fetchPrepDataFromDB = async (guildId) => {
     const { data: skData } = await sQuery
 
     if (skData && skData.length > 0) {
-      const jList = uniqueList(skData.filter(s => s.category === 'jueji' && s.is_enabled !== false).map(s => s.content || s.name))
-      const qList = uniqueList(skData.filter(s => s.category === 'qunxia' && s.is_enabled !== false).map(s => s.content || s.name))
-      const lList = uniqueList(skData.filter(s => s.category === 'liupai' && s.is_enabled !== false).map(s => s.content || s.name))
-
-      if (jList.length > 0) juejiOptions.value = jList
-      if (qList.length > 0) qunxiaOptions.value = qList
-      if (lList.length > 0) liupaiSkillOptions.value = lList
+      const has = (c) => skData.some(s => s.category === c)
+      if (has('jueji')) juejiOptions.value = enabledSkillNames(skData, 'jueji')
+      if (has('qunxia')) qunxiaOptions.value = enabledSkillNames(skData, 'qunxia')
+      if (has('liupai')) liupaiSkillOptions.value = enabledSkillNames(skData, 'liupai')
     }
     const { data: tplData } = guildId
       ? await supabase.from('lineup_templates').select('id, name, teams').eq('guild_id', guildId).order('updated_at', { ascending: false })
