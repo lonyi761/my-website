@@ -3,12 +3,36 @@
 // 內容：兩個區塊以空行分隔，每塊第一行是「幫會名, 人數」，第二行是欄位名稱，之後每行一位玩家
 
 // 欄位名稱 → 存進資料庫的鍵（同時接受簡體）
-const COLUMN_KEYS = {
-  玩家名字: 'name', 職業: 'job', 职业: 'job',
-  擊敗: 'kills', 击败: 'kills', 助攻: 'assists', 資源: 'res', 资源: 'res',
-  對玩家傷害: 'pvp', 对玩家伤害: 'pvp', 對建築傷害: 'bld', 对建筑伤害: 'bld',
-  治療值: 'heal', 治疗值: 'heal', 承受傷害: 'tank', 承受伤害: 'tank',
-  重傷: 'heavy', 重伤: 'heavy', '化羽/清泉': 'feather', 焚骨: 'bone'
+// 2026-12 遊戲改版後，部分欄名變成「擊敗/清泉」這種斜線格式、數值也變成「25/1」，
+// 並可能在中間插入新欄位；所以比對時只看斜線前的部分，並依欄名（不是位置）讀取。
+const COLUMN_ALIASES = {
+  name: ['玩家名字', '玩家', '名字'],
+  job: ['職業', '职业'],
+  kills: ['擊敗', '击败', '擊殺', '击杀'],
+  assists: ['助攻'],
+  res: ['資源', '资源', '戰備資源', '战备资源'],
+  pvp: ['對玩家傷害', '对玩家伤害'],
+  bld: ['對建築傷害', '对建筑伤害'],
+  heal: ['治療值', '治疗值', '治療', '治疗'],
+  tank: ['承受傷害', '承受伤害', '承傷', '承伤'],
+  heavy: ['重傷', '重伤'],
+  feather: ['化羽', '復活', '复活'],
+  bone: ['焚骨', '青燈焚骨', '青灯焚骨']
+}
+const normHeader = (h) => String(h || '').split('/')[0].replace(/\s+/g, '')
+const HEADER_TO_KEY = {}
+Object.entries(COLUMN_ALIASES).forEach(([key, names]) => names.forEach(n => { HEADER_TO_KEY[normHeader(n)] = key }))
+
+// 數值：去掉千分位逗號；「25/1」這種斜線格式拆成主值與後段
+const parseNum = (v) => {
+  const n = parseFloat(String(v ?? '').replace(/,/g, ''))
+  return Number.isFinite(n) ? n : 0
+}
+const splitSlash = (v) => {
+  const s = String(v ?? '').trim()
+  if (!s.includes('/')) return null
+  const [a, b] = s.split('/')
+  return [parseNum(a), parseNum(b)]
 }
 
 // 數值欄位，順序即頁面顯示順序
@@ -55,19 +79,36 @@ const parsePlayedAt = (fileName) => {
 
 const parseBlock = (lines) => {
   const [title, header, ...rows] = lines.map(splitCsvLine)
-  const keys = header.map(h => COLUMN_KEYS[h])
+  const keys = []
+  header.forEach((h) => {
+    const key = HEADER_TO_KEY[normHeader(h)]
+    // 同一個鍵只取第一次出現的欄位
+    keys.push(key && !keys.includes(key) ? key : null)
+  })
   if (!keys.includes('name')) throw new Error('找不到「玩家名字」欄位，請確認是遊戲匯出的戰績 CSV。')
+  const unknownHeaders = header.filter((h, i) => h && !keys[i])
   const players = rows.map(cells => {
     const p = { name: '', job: '' }
     STAT_FIELDS.forEach(f => { p[f.key] = 0 })
-    keys.forEach((key, i) => {
-      if (!key) return
-      if (key === 'name' || key === 'job') p[key] = cells[i] || ''
-      else p[key] = Number(cells[i]) || 0
+    const extra = {}
+    header.forEach((h, i) => {
+      const key = keys[i]
+      const cell = cells[i] ?? ''
+      if (key === 'name' || key === 'job') { p[key] = cell; return }
+      if (key === 'kills') {
+        // 新版「擊敗/清泉」：25/1 = 擊敗 25 次＋清泉 1 次 → 擊敗計為合計 26，清泉另外記在 qq
+        const parts = splitSlash(cell)
+        if (parts) { p.kills = parts[0] + parts[1]; p.qq = parts[1] } else p.kills = parseNum(cell)
+        return
+      }
+      if (key) { p[key] = parseNum(cell); return }
+      // 認不得的欄位（之後改版新增的）原樣保留，避免資料遺失
+      if (h && cell !== '') extra[h] = cell
     })
+    if (Object.keys(extra).length) p.extra = extra
     return p
   }).filter(p => p.name)
-  return { name: title[0] || '', declaredCount: Number(title[1]) || players.length, players }
+  return { name: title[0] || '', declaredCount: Number(title[1]) || players.length, players, unknownHeaders }
 }
 
 export const parseMatchCsv = (text, fileName = '') => {
@@ -82,7 +123,14 @@ export const parseMatchCsv = (text, fileName = '') => {
 
   const sides = blocks.filter(b => b.length >= 2).map(parseBlock)
   if (sides.length !== 2) throw new Error(`應該有我方與對方兩個區塊，這個檔案讀到 ${sides.length} 個。`)
-  return { fileName, playedAt: parsePlayedAt(fileName), sides }
+  return { fileName, playedAt: parsePlayedAt(fileName), sides, rawText: String(text).replace(/^﻿/, '') }
+}
+
+// 這場是否像是在 2026-12 修正前上傳、讀不到擊敗／化羽／資源（兩邊全部是 0）
+export const looksMisparsed = (record) => {
+  const all = [...(record?.my_players || []), ...(record?.opp_players || [])]
+  if (!all.length) return false
+  return all.every(p => !Number(p.kills) && !Number(p.res) && !Number(p.feather))
 }
 
 // 數字縮寫：12,345 → 1.2萬；72,684,145 → 7,268萬；123,456,789 → 1.23億

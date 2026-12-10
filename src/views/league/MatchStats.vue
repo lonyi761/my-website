@@ -37,6 +37,11 @@
     </div>
 
     <template v-else>
+      <div v-if="looksMisparsed(current)" class="reparse-box">
+        <i class="mdi mdi-alert-outline"></i>
+        <span>這場的擊敗、化羽、資源都是 0，應該是遊戲 12 月改版後的新格式，在網站修正前上傳的。{{ canEdit ? '請重新上傳同一份 CSV，就會讀到正確數據（分組與成員對應會保留）。' : '請有編輯權限的人重新上傳同一份 CSV。' }}</span>
+        <button v-if="canEdit" class="btn-tool" @click="pickFile"><i class="mdi mdi-upload"></i> 重新上傳</button>
+      </div>
       <div v-if="current.share_id" class="share-box">
         <i class="mdi mdi-link-variant"></i>
         <span class="share-label">分享連結</span>
@@ -254,7 +259,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
-import { parseMatchCsv } from '../../utils/matchStatsCsv'
+import { parseMatchCsv, looksMisparsed } from '../../utils/matchStatsCsv'
 import { linkPlayers, readRosterPlacement, buildAttendance, collectPastLinks, isNotMemberLink, normalizeName, NOT_MEMBER } from '../../utils/matchAttendance'
 import { SCHOOL_NAMES } from '../../constants/schools'
 import { notify } from '../../utils/notify'
@@ -789,6 +794,7 @@ const savePending = async () => {
     opp_name: opp.name,
     my_players: my.players,
     opp_players: opp.players,
+    raw_csv: p.rawText || null,
     updated_at: new Date().toISOString()
   }
 
@@ -933,6 +939,8 @@ onMounted(() => {
 .btn-tool.danger { color: var(--c-danger-text); }
 .btn-tool.share { border-color: #3b82f6; color: var(--c-primary-text); }
 .share-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--c-primary-soft); border: 1px solid var(--c-primary-border); border-radius: 10px; padding: 8px 12px; color: var(--c-primary-text); }
+.reparse-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--c-warn-soft); border: 1px solid var(--c-warn-border); border-radius: 10px; padding: 8px 12px; color: var(--c-warn-text); font-size: 13px; }
+.reparse-box span { flex: 1; min-width: 240px; }
 .share-label { font-size: 13px; font-weight: bold; }
 .share-input { flex: 1; min-width: 220px; border: 1px solid var(--c-primary-border); border-radius: 6px; padding: 6px 10px; font-size: 12px; }
 .share-hint { width: 100%; font-size: 11px; color: var(--c-muted); }
