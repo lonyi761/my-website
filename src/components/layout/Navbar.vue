@@ -54,13 +54,15 @@
         </div>
 
         <div class="modal-body">
+          <!-- 給瀏覽器密碼管理員辨識帳號用（不顯示），避免它把帳號 ID 自動填進「暱稱」 -->
+          <input type="text" name="username" autocomplete="username" :value="username" readonly hidden tabindex="-1" />
           <div class="form-row">
             <label>帳號名稱：</label>
             <input type="text" :value="accountName" class="input-field" disabled />
           </div>
           <div class="form-row">
             <label>暱稱：</label>
-            <input type="text" v-model="profileForm.nickname" :maxlength="NICKNAME_MAX" placeholder="自己取一個暱稱（選填）" class="input-field" />
+            <input ref="nicknameInput" type="text" name="nickname" autocomplete="nickname" v-model="profileForm.nickname" :maxlength="NICKNAME_MAX" placeholder="自己取一個暱稱（選填）" class="input-field" />
           </div>
           <p class="field-hint">暱稱會顯示在右上角，以及排表上方的線上名單（大家會看到是誰在編輯）；留空則顯示帳號名稱。登入時仍使用帳號 ID（{{ username }}）。最多 {{ NICKNAME_MAX }} 字。</p>
 
@@ -69,17 +71,17 @@
 
           <div class="form-row">
             <label>舊密碼：</label>
-            <input type="password" v-model="profileForm.oldPassword" placeholder="修改密碼須先驗證舊密碼" class="input-field" />
+            <input type="password" name="current-password" autocomplete="current-password" v-model="profileForm.oldPassword" placeholder="修改密碼須先驗證舊密碼" class="input-field" />
           </div>
 
           <div class="form-row">
             <label>新密碼：</label>
-            <input type="password" v-model="profileForm.newPassword" placeholder="請輸入新密碼 (至少6位)" class="input-field" />
+            <input type="password" name="new-password" autocomplete="new-password" v-model="profileForm.newPassword" placeholder="請輸入新密碼 (至少6位)" class="input-field" />
           </div>
 
           <div class="form-row">
             <label>確認新密碼：</label>
-            <input type="password" v-model="profileForm.confirmPassword" placeholder="請再次輸入新密碼" class="input-field" />
+            <input type="password" name="confirm-password" autocomplete="new-password" v-model="profileForm.confirmPassword" placeholder="請再次輸入新密碼" class="input-field" />
           </div>
         </div>
 
@@ -128,6 +130,15 @@ const expireDate = computed(() => {
 const showDropdown = ref(false)
 const showProfileModal = ref(false)
 const isSaving = ref(false)
+const nicknameInput = ref(null)
+
+// 欄位內容是否是瀏覽器自動填入、使用者還沒動過（Chrome 會把帳號 ID 填進暱稱、把已存的密碼填進舊密碼）
+const isAutofilled = (el) => {
+  if (!el) return false
+  try { return el.matches(':autofill') } catch (e) {
+    try { return el.matches(':-webkit-autofill') } catch (e2) { return false }
+  }
+}
 const userEmail = ref('')
 
 const profileForm = ref({
@@ -162,13 +173,14 @@ const saveProfile = async () => {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return router.push('/login')
 
-  const newNickname = profileForm.value.nickname.trim()
+  // 瀏覽器自動填入的暱稱不是使用者填的，維持原本的暱稱
+  const newNickname = isAutofilled(nicknameInput.value) ? nickname.value : profileForm.value.nickname.trim()
   const { oldPassword, newPassword, confirmPassword } = profileForm.value
 
   if (newNickname.length > NICKNAME_MAX) return notify(`暱稱最多 ${NICKNAME_MAX} 個字！`)
 
-  // 若使用者填寫了新密碼，進行舊密碼驗證流程
-  if (newPassword || oldPassword) {
+  // 有填新密碼才進行改密碼流程（只有舊密碼有值多半是瀏覽器自動填入，不算要改密碼）
+  if (newPassword || confirmPassword) {
     if (!oldPassword) return notify('修改密碼請先輸入舊密碼！')
     if (!newPassword) return notify('請輸入新密碼！')
     if (newPassword.length < 6) return notify('新密碼長度至少需要 6 個字元！')
