@@ -88,24 +88,60 @@
       </p>
 
       <!-- 各團隊成員 -->
-      <div class="tc-cards">
-        <div v-for="c in cardGroups" :key="c.key" class="tc-card" :style="{ '--g-color': c.color }">
-          <div class="tc-card-head">
-            <span class="dot"></span><b>{{ c.name }}</b><span class="tc-card-count">{{ c.summary.count }} 人</span>
-            <span class="tc-card-jobs">
-              <span v-for="j in jobList(c.summary.jobs)" :key="j.job" :title="j.job"><img v-if="schoolIcon(j.job)" :src="schoolIcon(j.job)" alt="" /><template v-else>{{ j.job }}</template>{{ j.count }}</span>
-            </span>
+      <div v-if="cardGroups.length" class="tc-members-section">
+        <div class="tc-members-head">
+          <h4 class="tc-sub-title">各團隊成員</h4>
+          <div class="seg" title="顯示方式">
+            <button :class="{ active: memberView === 'cards' }" @click="memberView = 'cards'"><i class="mdi mdi-view-column-outline"></i> 並排排行</button>
+            <button :class="{ active: memberView === 'table' }" @click="memberView = 'table'"><i class="mdi mdi-table"></i> 完整表格</button>
           </div>
-          <table class="tc-members">
-            <thead><tr><th class="left">玩家</th><th>擊敗</th><th>玩家傷害</th><th>建築傷害</th><th>治療</th><th>承傷</th></tr></thead>
-            <tbody>
-              <tr v-for="p in sortedPlayers(c.players)" :key="p.name">
-                <td class="left"><img v-if="schoolIcon(p.job)" :src="schoolIcon(p.job)" alt="" />{{ p.name }}</td>
-                <td>{{ p.kills || '—' }}</td>
-                <td>{{ p.pvp ? formatStat(p.pvp) : '—' }}</td>
-                <td>{{ p.bld ? formatStat(p.bld) : '—' }}</td>
-                <td>{{ p.heal ? formatStat(p.heal) : '—' }}</td>
-                <td>{{ p.tank ? formatStat(p.tank) : '—' }}</td>
+          <label v-if="memberView === 'cards'" class="tc-metric">
+            排行項目
+            <select v-model="metric">
+              <option v-for="m in MEMBER_METRICS" :key="m.key" :value="m.key">{{ m.label }}</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- 並排排行：每個團隊一欄，只看一個項目，長條可跨團比較 -->
+        <div v-if="memberView === 'cards'" class="tc-cards">
+          <div v-for="c in cardGroups" :key="c.key" class="tc-card" :style="{ '--g-color': c.color }">
+            <div class="tc-card-head">
+              <div class="tc-card-title"><span class="dot"></span><b>{{ c.name }}</b><span class="tc-card-count">{{ c.summary.count }} 人</span></div>
+              <div class="tc-card-total">{{ metricLabel }}合計 <b>{{ formatMember(c.summary.totals[metric], metric) }}</b></div>
+              <div class="tc-card-jobs">
+                <span v-for="j in jobList(c.summary.jobs)" :key="j.job" :title="j.job"><img v-if="schoolIcon(j.job)" :src="schoolIcon(j.job)" alt="" /><template v-else>{{ j.job }}</template>{{ j.count }}</span>
+              </div>
+            </div>
+            <ol class="tc-rank">
+              <li v-for="(p, i) in rankPlayers(c.players)" :key="p.name" :class="{ zero: !num(p[metric]) }">
+                <span class="rk">{{ i + 1 }}</span>
+                <span class="ic" :title="p.job"><img v-if="schoolIcon(p.job)" :src="schoolIcon(p.job)" alt="" /></span>
+                <span class="nm" :title="p.name">{{ p.name }}</span>
+                <span class="vl">{{ formatMember(p[metric], metric) }}</span>
+                <span class="br"><span :style="{ width: barPct(p[metric]) + '%' }"></span></span>
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- 完整表格：全部項目，依團隊分段，可點欄位排序 -->
+        <div v-else class="table-scroll">
+          <table class="tc-full">
+            <thead>
+              <tr>
+                <th class="left sticky">玩家</th>
+                <th v-for="m in MEMBER_METRICS" :key="m.key" :class="['sortable', { sorted: fullSort === m.key }]" @click="fullSort = m.key">{{ m.label }}<i v-if="fullSort === m.key" class="mdi mdi-arrow-down"></i></th>
+              </tr>
+            </thead>
+            <tbody v-for="c in cardGroups" :key="c.key" :style="{ '--g-color': c.color }">
+              <tr class="grp-row">
+                <td class="left sticky"><span class="dot"></span><b>{{ c.name }}</b> <small>{{ c.summary.count }} 人</small></td>
+                <td v-for="m in MEMBER_METRICS" :key="m.key" class="grp-total">{{ formatMember(c.summary.totals[m.key], m.key) }}</td>
+              </tr>
+              <tr v-for="p in sortBy(c.players, fullSort)" :key="p.name">
+                <td class="left sticky name-cell"><img v-if="schoolIcon(p.job)" :src="schoolIcon(p.job)" alt="" :title="p.job" />{{ p.name }}</td>
+                <td v-for="m in MEMBER_METRICS" :key="m.key" :class="{ zero: !num(p[m.key]), sorted: fullSort === m.key }">{{ formatMember(p[m.key], m.key) }}</td>
               </tr>
             </tbody>
           </table>
@@ -245,7 +281,30 @@ const jobOrder = (job) => {
 }
 const schoolIcon = (job) => getSchoolImg(SCHOOLS.find(s => s.name === job)?.file)
 const jobList = (jobs) => Object.entries(jobs).map(([job, count]) => ({ job, count })).sort((a, b) => jobOrder(a.job) - jobOrder(b.job))
-const sortedPlayers = (list) => [...list].sort((a, b) => (Number(b.pvp) || 0) - (Number(a.pvp) || 0))
+
+// 各團隊成員
+const MEMBER_METRICS = [
+  { key: 'pvp', label: '玩家傷害' }, { key: 'bld', label: '建築傷害' },
+  { key: 'heal', label: '治療' }, { key: 'tank', label: '承傷' },
+  { key: 'kills', label: '擊敗' }, { key: 'assists', label: '助攻' },
+  { key: 'heavy', label: '重傷' }, { key: 'feather', label: '化羽' },
+  { key: 'bone', label: '焚骨' }, { key: 'res', label: '資源' }
+]
+const memberView = ref('cards')
+const metric = ref('pvp')
+const fullSort = ref('pvp')
+const num = (v) => Number(v) || 0
+const metricLabel = computed(() => MEMBER_METRICS.find(m => m.key === metric.value)?.label || '')
+const formatMember = (v, key) => {
+  const n = num(v)
+  if (!n) return '—'
+  return STAT_COUNT_KEYS.includes(key) ? n.toLocaleString() : formatStat(n)
+}
+const sortBy = (list, key) => [...list].sort((a, b) => num(b[key]) - num(a[key]) || num(b.pvp) - num(a.pvp))
+const rankPlayers = (list) => sortBy(list, metric.value)
+// 長條以所有顯示中團隊的最高值為 100%，才能跨團比較
+const metricMax = computed(() => Math.max(0, ...cardGroups.value.flatMap(c => c.players.map(p => num(p[metric.value])))))
+const barPct = (v) => (metricMax.value ? Math.max(0, (num(v) / metricMax.value) * 100) : 0)
 
 const onSave = async (groups) => {
   if (!props.canSave || !props.saveGroups) {
@@ -308,18 +367,59 @@ const onSave = async (groups) => {
 .diff.good { color: var(--c-success-text); font-weight: bold; }
 .diff.bad { color: var(--c-danger-text); }
 
-.tc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
-.tc-card { border: 1px solid var(--c-border); border-top: 3px solid var(--g-color); border-radius: 8px; padding: 10px; background: var(--c-surface); overflow-x: auto; }
-.tc-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--c-text); margin-bottom: 6px; }
-.tc-card-count { font-size: 12px; color: var(--c-muted); }
-.tc-card-jobs { margin-left: auto; display: flex; gap: 6px; font-size: 11px; color: var(--c-muted); }
-.tc-card-jobs span { display: inline-flex; align-items: center; }
-.tc-card-jobs img { width: 15px; height: 15px; }
-.tc-members { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
-.tc-members th, .tc-members td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--c-border-soft); }
-.tc-members th { color: var(--c-faint); font-weight: 600; font-size: 11px; }
-.tc-members .left { text-align: left; color: var(--c-text); }
-.tc-members img { width: 15px; height: 15px; vertical-align: -3px; margin-right: 3px; }
+.tc-members-section { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+.tc-members-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tc-sub-title { margin: 0; font-size: 14px; color: var(--c-text); margin-right: auto; }
+.tc-metric { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--c-muted); }
+.tc-metric select { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+
+.tc-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.tc-card { border: 1px solid var(--c-border); border-top: 3px solid var(--g-color); border-radius: 10px; padding: 12px; background: var(--c-surface); min-width: 0; }
+.tc-card-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--c-border-soft); }
+.tc-card-title { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--c-text); }
+.tc-card-count { font-size: 12px; color: var(--c-muted); margin-left: auto; }
+.tc-card-total { font-size: 12px; color: var(--c-muted); }
+.tc-card-total b { color: var(--c-text); font-size: 14px; margin-left: 2px; }
+.tc-card-jobs { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11px; color: var(--c-muted); }
+.tc-card-jobs span { display: inline-flex; align-items: center; gap: 1px; }
+.tc-card-jobs img { width: 16px; height: 16px; }
+
+.tc-rank { list-style: none; margin: 0; padding: 0; }
+.tc-rank li { display: grid; grid-template-columns: 22px 18px minmax(0, 1fr) auto; grid-template-rows: auto 4px; column-gap: 6px; align-items: center; padding: 5px 2px; border-bottom: 1px solid var(--c-border-soft); font-size: 13px; }
+.tc-rank li:last-child { border-bottom: none; }
+.tc-rank li.zero { opacity: 0.5; }
+.tc-rank .rk { font-size: 11px; color: var(--c-faint); text-align: right; font-variant-numeric: tabular-nums; }
+.tc-rank .ic { display: inline-flex; width: 18px; height: 18px; }
+.tc-rank img { width: 18px; height: 18px; }
+.tc-rank .nm { color: var(--c-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-rank .vl { color: var(--c-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tc-rank .br { grid-column: 3 / 5; height: 4px; background: var(--c-surface-3); border-radius: 2px; overflow: hidden; margin-top: 3px; }
+.tc-rank .br span { display: block; height: 100%; background: var(--g-color); opacity: 0.8; border-radius: 2px; }
+
+.tc-full { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.tc-full th, .tc-full td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--c-border-soft); font-variant-numeric: tabular-nums; }
+.tc-full th { background: var(--c-surface-2); color: var(--c-muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; z-index: 1; }
+.tc-full th.sortable { cursor: pointer; user-select: none; }
+.tc-full th.sortable:hover { color: var(--c-text); }
+.tc-full th.sorted { color: var(--c-primary-text); }
+.tc-full .left { text-align: left; }
+.tc-full .sticky { position: sticky; left: 0; background: var(--c-surface); z-index: 1; }
+.tc-full th.sticky { background: var(--c-surface-2); z-index: 2; }
+.tc-full td { color: var(--c-text-2); }
+.tc-full td.sorted { color: var(--c-text); font-weight: 600; }
+.tc-full td.zero { color: var(--c-faint); }
+.tc-full .name-cell { color: var(--c-text); box-shadow: inset 3px 0 0 var(--g-color); padding-left: 12px; }
+.tc-full .name-cell img { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+.tc-full tbody tr:not(.grp-row):hover td { background: var(--c-surface-2); }
+.tc-full .grp-row td { background: var(--c-surface-2); border-top: 2px solid var(--g-color); color: var(--c-text); font-weight: 600; }
+.tc-full .grp-row td.sticky { background: var(--c-surface-2); }
+.tc-full .grp-row small { font-weight: normal; color: var(--c-muted); margin-left: 4px; }
+.tc-full .grp-row .dot { margin-right: 6px; }
+
+@media (max-width: 640px) {
+  .tc-cards { grid-template-columns: 1fr; }
+  .tc-sub-title { width: 100%; }
+}
 
 .btn-tool { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-2); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .btn-tool:hover { background: var(--c-surface-3); }
