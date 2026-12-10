@@ -361,7 +361,7 @@
 
                 <div v-if="showRoleDropdown" class="custom-select-dropdown">
                   <div 
-                    v-for="roleName in personalRoleOptions" 
+                    v-for="roleName in pickRoles(personalRoleOptions, memberForm.rolePrefList)" 
                     :key="roleName" 
                     :class="['dropdown-option-item', { selected: isRoleSelected(roleName) }]"
                     @click="toggleRolePref(roleName)"
@@ -369,6 +369,7 @@
                     <span>{{ roleName }}</span>
                     <i v-if="isRoleSelected(roleName)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row" style="padding: 6px 10px"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -593,6 +594,8 @@
 </template>
 
 <script setup>
+import HiddenRolesToggle from '../components/HiddenRolesToggle.vue'
+import { pickRoles } from '../utils/hiddenRoles'
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '../utils/supabase'
 import { getWriteError } from '../utils/writeResult'
