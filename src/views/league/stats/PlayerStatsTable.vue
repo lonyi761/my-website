@@ -35,27 +35,40 @@
       </div>
     </div>
 
-    <!-- 職業彙整 -->
+    <!-- 職業彙整：每人平均或合計 -->
     <div v-if="sectionKey === 'jobs'" class="table-scroll">
+      <div class="job-mode">
+        <div class="seg">
+          <button :class="{ active: jobMode === 'avg' }" @click="jobMode = 'avg'">職業平均</button>
+          <button :class="{ active: jobMode === 'total' }" @click="jobMode = 'total'">職業合計</button>
+        </div>
+        <span class="job-mode-hint">{{ jobMode === 'avg' ? '每格＝該職業的合計 ÷ 人數' : '每格＝該職業所有人加總，下方 % 為佔本方的比例' }}</span>
+      </div>
       <table class="stat-table">
         <thead>
           <tr>
             <th class="left">職業</th>
             <th>人數</th>
-            <th v-for="f in JOB_COLUMNS" :key="f.key">平均{{ f.label }}</th>
-            <th>總玩家傷害</th>
-            <th>總治療</th>
+            <th v-for="f in JOB_COLUMNS" :key="f.key">{{ jobMode === 'avg' ? '平均' : '合計' }}{{ f.label }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="r in jobRows" :key="r.job">
             <td class="left job-cell"><img v-if="schoolIcon(r.job)" :src="schoolIcon(r.job)" alt="" />{{ r.job }}</td>
             <td>{{ r.count }}</td>
-            <td v-for="f in JOB_COLUMNS" :key="f.key">{{ fmtValue(r.avg[f.key], f.fmt) }}</td>
-            <td>{{ formatStat(r.totals.pvp) }}</td>
-            <td>{{ formatStat(r.totals.heal) }}</td>
+            <td v-for="f in JOB_COLUMNS" :key="f.key">
+              <template v-if="jobMode === 'avg'">{{ fmtValue(r.avg[f.key], f.fmt) }}</template>
+              <template v-else>{{ fmtValue(r.totals[f.key], f.fmt === 'dec' ? 'int' : f.fmt) }}<small v-if="jobSideTotals[f.key] && r.totals[f.key]" class="job-share">{{ formatPct(r.totals[f.key] / jobSideTotals[f.key]) }}</small></template>
+            </td>
           </tr>
         </tbody>
+        <tfoot v-if="jobRows.length">
+          <tr>
+            <td class="left">{{ jobMode === 'avg' ? '全體平均' : '全體合計' }}</td>
+            <td>{{ jobPlayerCount }}</td>
+            <td v-for="f in JOB_COLUMNS" :key="f.key">{{ jobMode === 'avg' ? fmtValue(jobPlayerCount ? jobSideTotals[f.key] / jobPlayerCount : 0, f.fmt) : fmtValue(jobSideTotals[f.key], f.fmt === 'dec' ? 'int' : f.fmt) }}</td>
+          </tr>
+        </tfoot>
       </table>
     </div>
 
@@ -159,7 +172,10 @@ const jobCounts = computed(() => {
 const hasTeams = computed(() => !!props.teamOf && props.players.some(p => props.teamOf(p.name)))
 const teamOptions = computed(() => {
   if (!hasTeams.value) return []
+  // 未排表、未分組、候補放最後
+  const rest = ['候補', '未分組', '未排表']
   return [...new Set(props.players.map(p => props.teamOf(p.name) || '未排表'))]
+    .sort((a, b) => rest.indexOf(a) - rest.indexOf(b))
 })
 
 const rows = computed(() => {
@@ -173,7 +189,13 @@ const rows = computed(() => {
     .sort((a, b) => ((Number(a[sortKey.value]) || 0) - (Number(b[sortKey.value]) || 0)) * dir || (col ? 0 : 0))
 })
 
-const jobRows = computed(() => jobSummary(props.players.filter(p => !teamFilter.value || (props.teamOf?.(p.name) || '未排表') === teamFilter.value)))
+// 職業頁：可切換每人平均／合計；依團隊篩選時只算該團隊
+const jobMode = ref('avg')
+const jobPlayers = computed(() => props.players.filter(p => !teamFilter.value || (props.teamOf?.(p.name) || '未排表') === teamFilter.value))
+const jobRows = computed(() => jobSummary(jobPlayers.value)
+  .sort((a, b) => (SCHOOLS.findIndex(s => s.name === a.job) + 1 || 99) - (SCHOOLS.findIndex(s => s.name === b.job) + 1 || 99)))
+const jobPlayerCount = computed(() => jobPlayers.value.length)
+const jobSideTotals = computed(() => Object.fromEntries(JOB_COLUMNS.map(f => [f.key, sumBy(jobPlayers.value, f.key)])))
 
 const selectSection = (key) => {
   sectionKey.value = key
@@ -234,6 +256,8 @@ const exportCsv = () => {
 }
 
 watch(() => props.players, () => { jobFilter.value = ''; teamFilter.value = '' })
+// 分組來源切換（排表↔自訂）後，原本選的團隊可能已不存在
+watch(teamOptions, (opts) => { if (teamFilter.value && !opts.includes(teamFilter.value)) teamFilter.value = '' })
 </script>
 
 <style scoped>
@@ -280,6 +304,13 @@ watch(() => props.players, () => { jobFilter.value = ''; teamFilter.value = '' }
 .name-tag { margin-left: 6px; font-size: 10px; font-weight: normal; color: var(--c-muted); background: var(--c-surface-3); padding: 1px 6px; border-radius: 8px; }
 .name-tag.warn { color: var(--c-warn-text); background: var(--c-warn-soft); }
 .empty-cell { text-align: center !important; color: var(--c-faint); padding: 24px; }
+.job-mode { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.job-mode-hint { font-size: 12px; color: var(--c-faint); }
+.job-share { display: block; font-size: 10.5px; color: var(--c-faint); font-weight: normal; }
+.seg { display: inline-flex; border: 1px solid var(--c-border-strong); border-radius: 6px; overflow: hidden; }
+.seg button { background: var(--c-surface); border: none; color: var(--c-muted); font-size: 12px; padding: 5px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--c-border-strong); }
+.seg button.active { background: var(--c-primary-soft); color: var(--c-primary-text); font-weight: bold; }
 
 @media (max-width: 640px) {
   .search-input { width: 100%; }

@@ -58,7 +58,10 @@
         :file-label="leagueItem.title + '_第' + (activeIndex + 1) + '場'"
         :team-of="teamOfPlayer"
         :tag-of="memberTagOf"
-        :extra-views="[{ key: 'attendance', label: '出勤對照', icon: 'mdi-clipboard-check-outline', badge: attendanceAlerts }]"
+        :extra-views="[
+          { key: 'teams', label: '團隊對比', icon: 'mdi-account-multiple-outline' },
+          { key: 'attendance', label: '出勤對照', icon: 'mdi-clipboard-check-outline', badge: attendanceAlerts }
+        ]"
       >
         <template v-if="canEdit" #actions>
           <button v-if="!current.share_id" class="btn-tool share" :disabled="isSharing" @click="createShare"><i class="mdi mdi-share-variant"></i> {{ isSharing ? '產生中...' : '分享' }}</button>
@@ -66,10 +69,25 @@
           <button class="btn-tool danger" @click="deleteStats"><i class="mdi mdi-delete-outline"></i> 刪除數據</button>
         </template>
 
-        <!-- 出勤對照 -->
-        <template #extra>
+        <template #extra="{ view }">
+          <!-- 團隊對比：依排表的團／小隊，或自訂分組 -->
+          <div v-if="view === 'teams'" class="card">
+            <TeamCompare
+              v-model:source="groupSource"
+              :players="current.my_players"
+              :opp-players="current.opp_players"
+              :opp-name="current.opp_name"
+              :roster-groups="rosterGroups.teams.length ? rosterGroups : null"
+              :custom-groups="current.custom_groups || []"
+              :can-save="canEdit"
+              :save-groups="saveCustomGroups"
+              save-hint="分組會保存在這一場的數據，同幫會的人都看得到；不會改動排表。"
+              :copy-sources="groupCopySources"
+            />
+          </div>
+
           <!-- 出勤對照（只看我方） -->
-          <div class="card">
+          <div v-else class="card">
             <h3 class="card-title">出勤對照（{{ current.my_name }}）</h3>
             <p v-if="!attendance.hasRoster" class="hint left">這場聯賽還沒有排表，只能比對成員；排好表後就會顯示誰沒上場、誰沒排卻上場。</p>
 
@@ -241,6 +259,8 @@ import { linkPlayers, readRosterPlacement, buildAttendance, collectPastLinks, is
 import { SCHOOL_NAMES } from '../../constants/schools'
 import { notify } from '../../utils/notify'
 import MatchReport from './stats/MatchReport.vue'
+import TeamCompare from './stats/TeamCompare.vue'
+import { rosterGroupsFor, cleanGroups } from '../../utils/teamGroups'
 
 const props = defineProps({
   leagueItem: { type: Object, required: true },
@@ -329,13 +349,57 @@ const attendanceAlerts = computed(() => {
 
 // 我方玩家 → 排表團隊（候補、未排表另外標示）
 const rosterPlacement = computed(() => readRosterPlacement(rosterTeams.value))
-const teamOfPlayer = (name) => {
+const rosterTeamOf = (name) => {
   const id = linkByName.value[name]?.memberId
   if (!id) return ''
   const seat = rosterPlacement.value.seated.get(id)
   if (seat) return seat.team || '已排表'
   if (rosterPlacement.value.substitutes.has(id)) return '候補'
   return ''
+}
+
+// ---- 團隊對比：排表分組或自訂分組 ----
+// 排表上的成員 → 這場的玩家（依成員對應）所在的團、小隊
+const rosterGroups = computed(() => rosterGroupsFor(
+  rosterTeams.value,
+  Object.fromEntries(linkedPlayers.value.filter(p => p.memberId).map(p => [p.name, p.memberId]))
+))
+// 使用者選的分組來源；沒選過時，有排表分組就用排表，否則用自訂分組
+const groupSourceChoice = ref(null)
+const groupSource = computed({
+  get: () => groupSourceChoice.value || (rosterGroups.value.teams.length ? 'roster' : 'custom'),
+  set: (v) => { groupSourceChoice.value = v }
+})
+watch(activeIndex, () => { groupSourceChoice.value = null })
+
+const customGroupsNow = computed(() => cleanGroups(current.value?.custom_groups, (current.value?.my_players || []).map(p => p.name)).filter(g => g.names.length))
+
+// 同聯賽其他場次的自訂分組，可在編輯時沿用
+const groupCopySources = computed(() => statsRows.value
+  .filter(r => r.id !== current.value?.id && Array.isArray(r.custom_groups) && r.custom_groups.some(g => g?.names?.length))
+  .sort((a, b) => a.match_index - b.match_index)
+  .map(r => ({ label: `第${r.match_index + 1}場`, groups: r.custom_groups })))
+
+// 明細表的「團隊」欄：用自訂分組時顯示自訂團隊，否則顯示排表的團
+const teamOfPlayer = (name) => {
+  if (groupSource.value === 'custom' && customGroupsNow.value.length) {
+    return customGroupsNow.value.find(g => g.names.includes(name))?.name || '未分組'
+  }
+  return rosterTeamOf(name)
+}
+
+// 保存自訂分組到這一場（不會改動排表）
+const saveCustomGroups = async (groups) => {
+  const row = current.value
+  if (!row) return false
+  const error = getWriteError(await supabase.from('match_stats').update({ custom_groups: groups }).eq('id', row.id).select('id'))
+  if (error) {
+    notify('保存分組失敗：' + error)
+    return false
+  }
+  row.custom_groups = groups
+  notify(groups.some(g => g.names.length) ? '分組已保存。' : '已清空這場的自訂分組。', 'success')
+  return true
 }
 
 // 未對應玩家 → 其他幫會有同名（或曾用名）成員的幫會名稱；沒有的不列出
