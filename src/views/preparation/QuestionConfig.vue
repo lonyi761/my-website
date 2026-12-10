@@ -343,6 +343,10 @@ onMounted(loadQuestions)
 
 .type-badge { background: var(--c-primary-soft); color: var(--c-primary-text); border: 1px solid var(--c-primary-border); padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
 .table-container { overflow-x: auto; }
+@media (max-width: 760px) {
+  .data-table th { white-space: nowrap; }
+  .data-table td { min-width: 3em; }
+}
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
 .data-table th, .data-table td { padding: 10px 12px; border-bottom: 1px solid var(--c-border-soft); }
 .data-table th { background: var(--c-surface-2); color: var(--c-muted); font-weight: 600; }
