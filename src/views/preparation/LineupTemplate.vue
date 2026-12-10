@@ -481,6 +481,7 @@ import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
 import { uniqueList } from '../../utils/uniqueList'
+import { enabledRoleNames, enabledSkillNames } from '../../utils/prepOptions'
 import { TEMPLATE_SCHOOLS, schoolBgMap, getSchoolImg } from '../../constants/schools'
 
 // 排表模板依幫會存在 lineup_templates 資料表；排表頁可直接套用
@@ -509,18 +510,17 @@ const liupaiSkillOptions = ref([])
 
 const loadOptions = async () => {
   const [{ data: roles }, { data: skills }] = await Promise.all([
-    supabase.from('preparation_roles').select('name, type, is_enabled, sort_order')
+    supabase.from('preparation_roles').select('name, type, is_enabled, sort_order, guild_id')
       .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true }),
-    supabase.from('preparation_skills').select('content, category, is_enabled, sort_order')
+    supabase.from('preparation_skills').select('content, category, is_enabled, sort_order, guild_id')
       .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true })
   ])
-  const enabledRoles = (roles || []).filter(r => r.is_enabled !== false)
-  const enabledSkills = (skills || []).filter(k => k.is_enabled !== false)
-  personalRoleOptions.value = uniqueList(enabledRoles.filter(r => r.type === 'personal').map(r => r.name))
-  squadRoleOptions.value = uniqueList(enabledRoles.filter(r => r.type === 'squad').map(r => r.name))
-  juejiOptions.value = uniqueList(enabledSkills.filter(k => k.category === 'jueji').map(k => k.content))
-  qunxiaOptions.value = uniqueList(enabledSkills.filter(k => k.category === 'qunxia').map(k => k.content))
-  liupaiSkillOptions.value = uniqueList(enabledSkills.filter(k => k.category === 'liupai').map(k => k.content))
+  // 同名時以本幫會那份為準（停用／刪除才會生效）
+  personalRoleOptions.value = enabledRoleNames(roles, 'personal')
+  squadRoleOptions.value = enabledRoleNames(roles, 'squad')
+  juejiOptions.value = enabledSkillNames(skills, 'jueji')
+  qunxiaOptions.value = enabledSkillNames(skills, 'qunxia')
+  liupaiSkillOptions.value = enabledSkillNames(skills, 'liupai')
 }
 
 const schoolColorMap = schoolBgMap(TEMPLATE_SCHOOLS)

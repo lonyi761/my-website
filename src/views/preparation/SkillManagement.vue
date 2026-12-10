@@ -193,8 +193,9 @@ const loadSkillsFromDB = async () => {
     return
   }
 
-  // 若 DB 完全無記錄，為幫會寫入預設技能
-  if (gId) {
+  // 只在本幫會與共用都完全沒有任何技能時（第一次使用）才寫入預設；
+  // 否則刪光某一類後，預設會在下次載入時又被加回來
+  if (gId && (data || []).length === 0) {
     const dbJueji = (data || []).filter(s => s.category === 'jueji')
     const dbQunxia = (data || []).filter(s => s.category === 'qunxia')
     const dbLiupai = (data || []).filter(s => s.category === 'liupai')
@@ -229,12 +230,14 @@ const loadSkillsFromDB = async () => {
 
   const { data: latestData } = await fetchQuery.order('sort_order', { ascending: true })
 
-  if (latestData && latestData.length > 0) {
+  // 每次都依資料庫重設清單（刪光時畫面也要清空）
+  {
     const formatTime = (isoStr) => isoStr ? isoStr.replace('T', ' ').slice(0, 16) : nowTimeStr
 
     // 按內容 (content) 去重，確保跨幫會重複技能不重複顯示
     const uniqueMap = new Map()
-    latestData.forEach(s => {
+    const rows = latestData || []
+    rows.forEach(s => {
       const key = `${s.category}_${s.content}`
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, {
@@ -296,8 +299,18 @@ const showSkillModal = ref(false)
 const editingSkillId = ref(null)
 const skillForm = ref({ content: '' })
 
+// 同一個技能（同分類、同名稱）在本幫會與共用中的所有資料列
+const sameSkillRows = (q, category, content) => {
+  q = q.eq('category', category).eq('content', content)
+  return currentGuildId.value
+    ? q.or(`guild_id.eq.${currentGuildId.value},guild_id.is.null`)
+    : q.is('guild_id', null)
+}
+const editingOldContent = ref('')
+
 const openSkillModal = (item = null) => {
   if (item) {
+    editingOldContent.value = item.content
     editingSkillId.value = item.id
     skillForm.value = { content: item.content }
   } else {
@@ -324,10 +337,11 @@ const saveSkill = async () => {
     }
 
     if (!String(editingSkillId.value).startsWith('def_')) {
-      const error = getWriteError(await supabase
+      // 同一個技能可能同時存在本幫會與共用兩份，畫面只顯示一筆，所以每一份都要改
+      const oldContent = editingOldContent.value
+      const error = getWriteError(await sameSkillRows(supabase
         .from('preparation_skills')
-        .update({ content, updated_at: new Date().toISOString() })
-        .eq('id', editingSkillId.value)
+        .update({ content, updated_at: new Date().toISOString() }), category, oldContent)
         .select('id'))
 
       if (error) {
@@ -377,14 +391,20 @@ const deleteSkill = (id) => {
 
   triggerConfirmModal(
     '刪除技能',
-    `確定要刪除${skillCategoryLabel.value}「${targetName}」嗎？刪除後無法恢復。`,
+    `確定要刪除${skillCategoryLabel.value}「${targetName}」嗎？跨幫會共用的那份也會一起刪除，刪除後無法恢復。`,
     async () => {
       if (id && !String(id).startsWith('def_')) {
-        const error = getWriteError(await supabase.from('preparation_skills').delete().eq('id', id).select('id'))
+        // 預設技能常同時有本幫會與共用兩份，只刪畫面上那筆的話，另一份重新整理後又會出現
+        const error = getWriteError(await sameSkillRows(supabase.from('preparation_skills').delete(), skillCategory.value, targetName).select('id'))
         if (error) {
           notify('刪除失敗：' + error)
           return
         }
+        await loadSkillsFromDB()
+        if (currentSkillList.value.some(s => s.content === targetName)) {
+          notify(`「${targetName}」還有部分資料沒有權限刪除，請聯絡總管理員。`)
+        }
+        return
       }
       if (skillCategory.value === 'jueji') juejiSkillList.value = juejiSkillList.value.filter(s => s.id !== id)
       else if (skillCategory.value === 'qunxia') qunxiaSkillList.value = qunxiaSkillList.value.filter(s => s.id !== id)
