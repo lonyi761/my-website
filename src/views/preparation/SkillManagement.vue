@@ -384,6 +384,26 @@ const saveSkill = async () => {
   await loadSkillsFromDB()
 }
 
+// 置中刪除確認 Modal（之前缺少這段，按「刪除」會直接出錯、什麼都不會發生）
+const showConfirmModal = ref(false)
+const confirmTitle = ref('')
+const confirmMessage = ref('')
+let confirmActionCallback = null
+
+const triggerConfirmModal = (title, message, onConfirm) => {
+  confirmTitle.value = title
+  confirmMessage.value = message
+  confirmActionCallback = onConfirm
+  showConfirmModal.value = true
+}
+
+const executeConfirmAction = async () => {
+  const action = confirmActionCallback
+  confirmActionCallback = null
+  showConfirmModal.value = false
+  if (action) await action()
+}
+
 const deleteSkill = (id) => {
   const list = currentSkillList.value
   const target = list.find(s => s.id === id)
