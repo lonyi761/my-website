@@ -120,6 +120,7 @@
             </div>
             <span class="drag-card-name">{{ m.name }}</span>
             <span v-if="m.status === '外援' || m.status === '退幫'" :class="['drag-card-status', m.status === '外援' ? 'ext' : 'left']">{{ m.status }}</span>
+            <span v-if="canAddMember && m.status === '外援'" class="drag-card-del" title="從成員名單刪除這位外援" @click.stop="$emit('delete-external', m)">&times;</span>
           </div>
 
           <div v-if="getUnassignedMembersBySchool(s.name).length === 0" class="empty-sub-text">
@@ -151,6 +152,7 @@
         </div>
         <span class="drag-card-name">{{ m.name }}</span>
         <span v-if="m.status === '外援' || m.status === '退幫'" :class="['drag-card-status', m.status === '外援' ? 'ext' : 'left']">{{ m.status }}</span>
+        <span v-if="canAddMember && m.status === '外援'" class="drag-card-del" title="從成員名單刪除這位外援" @click.stop="$emit('delete-external', m)">&times;</span>
       </div>
 
       <div v-if="allUnassignedMembersList.length === 0" class="empty-sub-text">
@@ -174,7 +176,7 @@ const props = defineProps({
   godlyOnly: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:godlyOnly', 'open-add-member', 'open-edit-member', 'drag-start-member'])
+const emit = defineEmits(['update:godlyOnly', 'open-add-member', 'open-edit-member', 'drag-start-member', 'delete-external'])
 
 const searchMemberQuery = ref('')
 const activeSchoolFilter = ref(null)
@@ -315,6 +317,8 @@ const allUnassignedMembersList = computed(() => {
 .status-toggle.ext.active { border-color: #f59e0b; color: var(--c-warn-text); background: var(--c-warn-soft); }
 .status-toggle.left.active { border-color: var(--c-text-2); color: var(--c-text); background: var(--c-surface-3); }
 .status-toggle-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--c-surface-3); color: var(--c-text-2); }
+.drag-card-del { flex-shrink: 0; margin-left: 2px; color: var(--c-muted); font-size: 14px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.drag-card-del:hover { color: #ef4444; }
 .drag-card-status { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 4px; flex-shrink: 0; }
 .drag-card-status.ext { background: var(--c-warn-soft); color: var(--c-warn-text); }
 .drag-card-status.left { background: var(--c-surface-3); color: var(--c-muted); }

@@ -7,7 +7,8 @@ export const NOT_MEMBER = '__none__'
 // 比對用：去掉空白並統一全形半形
 export const normalizeName = (name) => String(name || '').normalize('NFKC').replace(/\s+/g, '')
 
-export const isNotMemberLink = (how) => how === 'notMember' || how === 'pastNotMember'
+// externalMember：名字對到幫會名單裡身分為「外援」的人，一樣不算本幫成員
+export const isNotMemberLink = (how) => how === 'notMember' || how === 'pastNotMember' || how === 'externalMember'
 
 // CSV 玩家 → { name, job, memberId, how }
 // how：manual（手動指定）、name（名字相同）、former（曾用名相同）、
@@ -32,6 +33,7 @@ export const linkPlayers = (players, members, guildId, manualLinks = {}, pastLin
     ;(m.former_names || []).forEach(n => add(1, normalizeName(n)))
   })
   const memberIds = new Set(members.map(m => m.id))
+  const externalIds = new Set(members.filter(m => m.status === '外援').map(m => m.id))
 
   return players.map(p => {
     const manual = manualLinks[p.name]
@@ -43,7 +45,11 @@ export const linkPlayers = (players, members, guildId, manualLinks = {}, pastLin
     for (let i = 0; i < tiers.length; i++) {
       const hits = index[i].get(key)
       if (!hits) continue
-      if (hits.length === 1) return { name: p.name, job: p.job, memberId: hits[0], how: tiers[i].how }
+      if (hits.length === 1) {
+        // 名單上標為外援的人：視為外援（不計入本幫出勤與統計）
+        if (externalIds.has(hits[0])) return { name: p.name, job: p.job, memberId: null, how: 'externalMember', externalId: hits[0] }
+        return { name: p.name, job: p.job, memberId: hits[0], how: tiers[i].how }
+      }
       unresolved = { ...unresolved, how: 'ambiguous', candidates: hits }
       break
     }
