@@ -10,10 +10,12 @@ const newTabId = () => (globalThis.crypto?.randomUUID?.() || `${Date.now().toStr
 const INITIAL_JOIN_GRACE_MS = 1500
 // 收到某人的變更後，名單上顯示「編輯中」的時間
 const EDITING_BADGE_MS = 5000
+// 加入頻道失敗後 supabase-js 會自動重試；這段時間內顯示「重新連線中」，超過才算中斷
+const RETRY_GRACE_MS = 20000
 
 export function useRosterCollab({ supabase, onPatch, onFull, onPeerJoin }) {
   const tabId = newTabId()
-  const status = ref('idle') // idle | connecting | live | error | offline
+  const status = ref('idle') // idle | connecting | live | retrying | error | offline
   const presenceMetas = ref([])
   const lastEditAtByUid = ref({})
   const lastRemoteEdit = ref(null) // { name, at }
@@ -22,6 +24,11 @@ export function useRosterCollab({ supabase, onPatch, onFull, onPeerJoin }) {
   let subscribedAt = 0
   let myMeta = null
   let ticker = null
+  let retryTimer = null
+
+  const clearRetryTimer = () => {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
+  }
 
   const startTicker = () => {
     if (ticker) return
@@ -110,14 +117,24 @@ export function useRosterCollab({ supabase, onPatch, onFull, onPeerJoin }) {
         onFull?.(payload)
       })
 
-    channel.subscribe(async (s) => {
+    const ch = channel
+    ch.subscribe(async (s, err) => {
+      if (channel !== ch) return
       if (s === 'SUBSCRIBED') {
+        clearRetryTimer()
         subscribedAt = Date.now()
         status.value = 'live'
-        await channel.track(myMeta)
+        await ch.track(myMeta)
       } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') {
-        status.value = 'error'
+        console.warn('[排表即時同步]', s, err?.message || err || '')
+        if (status.value === 'error' || retryTimer) return
+        status.value = 'retrying'
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          if (channel === ch && status.value === 'retrying') status.value = 'error'
+        }, RETRY_GRACE_MS)
       } else if (s === 'CLOSED') {
+        clearRetryTimer()
         status.value = 'offline'
       }
     })
@@ -137,6 +154,7 @@ export function useRosterCollab({ supabase, onPatch, onFull, onPeerJoin }) {
 
   const disconnect = async () => {
     if (ticker) { clearInterval(ticker); ticker = null }
+    clearRetryTimer()
     if (!channel) return
     const ch = channel
     channel = null

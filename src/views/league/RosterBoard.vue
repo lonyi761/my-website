@@ -1485,12 +1485,15 @@ const visiblePeers = computed(() => peers.value.slice(0, MAX_VISIBLE_PEERS))
 const hiddenPeerCount = computed(() => Math.max(0, peers.value.length - MAX_VISIBLE_PEERS))
 const collabStatusText = computed(() => {
   if (collabStatus.value === 'connecting') return '連線中…'
+  if (collabStatus.value === 'retrying') return '重新連線中…'
   if (collabStatus.value === 'live') return peers.value.length > 1 ? `${peers.value.length} 人在線` : '即時同步'
   return '即時同步中斷'
 })
 const collabStripTitle = computed(() =>
   collabStatus.value === 'live' || collabStatus.value === 'connecting'
     ? '同一張排表的修改會即時同步給線上的人'
+    : collabStatus.value === 'retrying'
+    ? '連線暫時失敗，正在自動重新連線；你的修改仍會自動儲存到雲端'
     : '即時同步連線中斷：你的修改仍會自動儲存到雲端，但看不到別人的即時修改；重新整理頁面可重新連線'
 )
 const peerTitle = (p) => {
@@ -2872,7 +2875,7 @@ onBeforeUnmount(() => {
 .collab-strip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 10px 3px 8px; border: 1px solid var(--c-border); border-radius: 18px; background: var(--c-surface-2); }
 .collab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-faint); flex-shrink: 0; }
 .collab-dot.live { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2); }
-.collab-dot.connecting { background: #f59e0b; }
+.collab-dot.connecting, .collab-dot.retrying { background: #f59e0b; }
 .collab-dot.error, .collab-dot.offline { background: #ef4444; }
 .collab-status-text { font-size: 12px; color: var(--c-text-3); font-weight: bold; white-space: nowrap; }
 .collab-peers { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
