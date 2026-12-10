@@ -98,7 +98,23 @@
               </label>
             </div>
 
+            <button
+              v-if="canEditBoard"
+              :class="['btn-select-mode', 'margin-l', { active: selectMode }]"
+              title="勾選多個席位，一次指定職能、技能、絕技（空格子會寫入格子設定）"
+              @click="selectMode ? exitSelectMode() : enterSelectMode()"
+            >
+              <i class="mdi mdi-checkbox-multiple-marked-outline"></i> {{ selectMode ? '結束勾選' : '勾選模式' }}
+            </button>
+
             <button v-if="canEditBoard" class="btn-link text-red margin-l font-bold" @click="confirmClearRoster">清空陣容</button>
+
+            <span
+              v-if="canEditBoard && tplPreferTemplate"
+              class="tpl-prefer-chip margin-l"
+              title="本場放人時職能衝突一律以格子為主（不再詢問）。點擊恢復詢問"
+              @click="resetTplPrefer"
+            >職能衝突：以格子為主 &times;</span>
 
             <button
               :class="['btn-incognito', 'margin-l', { active: incognito }]"
@@ -191,6 +207,7 @@
           :showDetails="showDetails"
           :canEdit="canEditBoard"
           :remoteMarks="remoteMarks"
+          :selectedSlotIds="selectMode ? selectedSlotIds : []"
           @open-edit-team="openEditTeamModal"
           @add-squad="addSquadToTeam"
           @drag-start-squad="onDragStartSquad"
@@ -212,11 +229,25 @@
           v-model:topNoteFontSize="topNoteFontSize"
           :canEdit="canEditBoard"
           :remoteMarks="remoteMarks"
+          :selectedSlotIds="selectMode ? selectedSlotIds : []"
           @click-slot="handleSlotClick"
           @drag-start-slot="onDragStartSlot"
           @drop-slot="onDropOnSlot"
           @open-edit-team="openEditTeamModal"
         />
+
+        <!-- 勾選模式操作列 -->
+        <div v-if="selectMode && canEditBoard" class="select-mode-bar">
+          <span class="select-mode-count">
+            已勾選 <b>{{ selectedSlotIds.length }}</b> 格
+            <span class="select-mode-sub">（有人 {{ selectedSlotStats.filled }}／空格 {{ selectedSlotStats.empty }}）</span>
+          </span>
+          <button class="btn-secondary-sm" @click="selectAllFilledSlots">全選有人席位</button>
+          <button class="btn-secondary-sm" :disabled="!selectedSlotIds.length" @click="selectedSlotIds = []">清除勾選</button>
+          <button class="btn-secondary-sm" :disabled="!selectedSlotStats.filled" title="把格子預設的職能、技能、絕技套用到勾選格子上的人" @click="applyTemplateToSelected">套用格子設定</button>
+          <button class="btn-primary-sm" :disabled="!selectedSlotIds.length" @click="openBulkAssignModal">指定職能／技能…</button>
+          <button class="btn-secondary-sm" @click="exitSelectMode">完成</button>
+        </div>
 
       </main>
     </div>
@@ -849,6 +880,12 @@
         </div>
 
         <div class="modal-footer space-between">
+          <button
+            v-if="canEditBoard && slotHasTemplateInfo(activeSlotForModal)"
+            class="btn-secondary margin-r-auto"
+            :title="'格子設定：' + describeTemplate(activeSlotForModal)"
+            @click="fillSlotInfoFromTemplate"
+          >套用格子設定</button>
           <button v-if="canEditBoard" class="btn-primary" @click="saveSlotInfo">保存</button>
           <button class="btn-secondary" @click="showSlotInfoModal = false">{{ canEditBoard ? '取消' : '關閉' }}</button>
         </div>
@@ -1177,6 +1214,106 @@
         <div class="modal-footer space-between">
           <button class="btn-primary" @click="saveNewMember">提交</button>
           <button class="btn-secondary" @click="showAddMemberModal = false">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 放人時：成員擅長與格子設定的職能不同，詢問以哪個為主 -->
+    <div v-if="tplApplyPrompt" class="modal-overlay" @click.self="resolveTplPrompt(false)">
+      <div class="modal-card confirm-modal-card" @click.stop>
+        <div class="confirm-modal-body">
+          <div class="warning-icon-wrapper">
+            <i class="mdi mdi-swap-horizontal-circle warning-icon tpl-prompt-icon"></i>
+          </div>
+          <h3 class="confirm-title">套用格子設定？</h3>
+          <p class="confirm-msg">
+            <b>{{ tplApplyPrompt.memberName }}</b> 自己的擅長職能和這個格子的設定不同：
+          </p>
+          <div class="tpl-compare-box">
+            <div><span class="tpl-compare-label">成員擅長</span>{{ tplApplyPrompt.memberRoles.join('、') }}</div>
+            <div><span class="tpl-compare-label">格子設定</span>{{ tplApplyPrompt.tplRoles.join('、') }}</div>
+          </div>
+          <label class="tpl-dont-ask">
+            <input type="checkbox" v-model="tplApplyDontAsk" />
+            本場不再詢問，之後一律以格子為主（格子沒填職能時仍用成員擅長）
+          </label>
+        </div>
+        <div class="confirm-modal-footer space-between">
+          <button class="btn-primary" @click="resolveTplPrompt(true)">套用格子設定</button>
+          <button class="btn-secondary" @click="resolveTplPrompt(false)">保留成員擅長</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 勾選模式：批量指定職能／技能／絕技 -->
+    <div v-if="showBulkAssignModal" class="modal-overlay" @click.self="showBulkAssignModal = false">
+      <div class="modal-card slot-info-modal" @click.stop>
+        <div class="modal-header">
+          <h3>指定職能／技能（{{ selectedSlotIds.length }} 格）</h3>
+          <span class="close-btn" @click="showBulkAssignModal = false">&times;</span>
+        </div>
+        <div class="modal-body">
+          <p class="bulk-hint">
+            沒選或空白的欄位<b>不變更</b>。有人的格子改成員的聯賽職能與技能；
+            空格子則寫入<b>格子設定</b>，之後放人時會自動套用。
+          </p>
+
+          <div class="form-block margin-t">
+            <div class="block-title">
+              ◆ 職能
+              <label class="bulk-clear-toggle"><input type="checkbox" v-model="bulkForm.clearRoles" /> 清空職能</label>
+            </div>
+            <div class="role-pills-grid margin-t">
+              <button
+                v-for="r in personalRoleOptions"
+                :key="r"
+                :disabled="bulkForm.clearRoles"
+                :class="['role-pill-btn', { active: bulkForm.roles.includes(r) }]"
+                @click="toggleBulkListItem('roles', r)"
+              >{{ r }}</button>
+            </div>
+          </div>
+
+          <div class="form-block margin-t">
+            <div class="block-title">◆ 絕技</div>
+            <div class="role-pills-grid margin-t">
+              <button
+                v-for="j in juejiOptions"
+                :key="j"
+                :class="['role-pill-btn', { active: bulkForm.jueji === j }]"
+                @click="bulkForm.jueji = bulkForm.jueji === j ? '' : j"
+              >{{ j }}</button>
+            </div>
+            <input type="text" v-model="bulkForm.jueji" placeholder="或自行輸入絕技（空白＝不變更）" class="skill-field bulk-field margin-t" />
+          </div>
+
+          <div class="form-block margin-t">
+            <div class="block-title">◆ 群俠百家</div>
+            <div class="role-pills-grid margin-t">
+              <button
+                v-for="q in qunxiaOptions"
+                :key="q"
+                :class="['role-pill-btn', { active: bulkForm.qunxia.includes(q) }]"
+                @click="toggleBulkListItem('qunxia', q)"
+              >{{ q }}</button>
+            </div>
+          </div>
+
+          <div class="form-block margin-t">
+            <div class="block-title">◆ 流派技能</div>
+            <div class="role-pills-grid margin-t">
+              <button
+                v-for="l in liupaiSkillOptions"
+                :key="l"
+                :class="['role-pill-btn', { active: bulkForm.zhuangbei.includes(l) }]"
+                @click="toggleBulkListItem('zhuangbei', l)"
+              >{{ l }}</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer space-between">
+          <button class="btn-primary" @click="applyBulkAssign">套用到 {{ selectedSlotIds.length }} 格</button>
+          <button class="btn-secondary" @click="showBulkAssignModal = false">取消</button>
         </div>
       </div>
     </div>
@@ -2186,9 +2323,7 @@ const onDropOnSlot = ({ team, squad, slot: targetSlot }) => {
     if (targetSlot.assignedMember) targetSlot.assignedMember.assigned = false
     targetSlot.assignedMember = draggedPendingMember
     draggedPendingMember.assigned = true
-    if (draggedPendingMember.rolePreference) {
-      targetSlot.roles = [...draggedPendingMember.rolePreference]
-    }
+    applyRolesOnPlace(targetSlot, draggedPendingMember)
   } else if (draggedType === 'benchMember' && draggedBenchRef) {
     // 席位區 → 排表：原席位上的成員與之互換，回到同一個席位區的相同位置
     const { zone, index } = draggedBenchRef
@@ -2199,9 +2334,7 @@ const onDropOnSlot = ({ team, squad, slot: targetSlot }) => {
       if (displaced) list.splice(index, 1, displaced)
       else list.splice(index, 1)
       targetSlot.assignedMember = benchMember
-      if (benchMember.rolePreference) {
-        targetSlot.roles = [...benchMember.rolePreference]
-      }
+      applyRolesOnPlace(targetSlot, benchMember)
     }
   } else if (draggedType === 'slotMember' && draggedSlotRef) {
     if (draggedSlotRef === targetSlot) return
@@ -2384,6 +2517,7 @@ const toggleConfigLiupai = (lName) => {
 }
 
 const handleSlotClick = ({ team, squad, slot, slotIdx }) => {
+  if (selectMode.value && canEditBoard.value) return toggleSlotSelected(slot)
   activeSlotForModal.value = slot
   activeSlotTeamName.value = team.name
   activeSlotSquadName.value = squad.name
@@ -2424,6 +2558,204 @@ const saveSlotInfo = () => {
     activeSlotForModal.value.zhuangbei = tempSlotZhuangbei.value.trim()
   }
   showSlotInfoModal.value = false
+}
+
+// ================= 格子設定套用到成員 =================
+// 格子（席位）可預先設定流派／職能／技能／絕技（templateConfig）。
+// 放入同流派（或格子沒限定流派）的成員時：
+//   格子沒填職能 → 用成員擅長；成員沒擅長 → 用格子；兩者都有且不同 → 詢問。
+// 「本場不再詢問」記在這台裝置，之後本場衝突一律以格子為主。
+const SKILL_KEYS = ['jueji', 'qunxia', 'zhuangbei']
+const tplPreferKey = () => `roster-tpl-prefer:${props.leagueItem?.id || 'none'}`
+const tplPreferTemplate = ref(false)
+const tplApplyPrompt = ref(null) // { slotId, memberId, memberName, memberRoles, tplRoles }
+const tplApplyDontAsk = ref(false)
+
+watch(() => props.leagueItem?.id, () => {
+  try { tplPreferTemplate.value = localStorage.getItem(tplPreferKey()) === '1' } catch (e) { tplPreferTemplate.value = false }
+}, { immediate: true })
+
+const resetTplPrefer = () => {
+  tplPreferTemplate.value = false
+  try { localStorage.removeItem(tplPreferKey()) } catch (e) { /* 無法存取時略過 */ }
+}
+
+const findSlotById = (id) => {
+  for (const team of matrixTeams.value || []) {
+    for (const squad of team.squads || []) {
+      const hit = (squad.slots || []).find(s => s.id === id)
+      if (hit) return hit
+    }
+  }
+  return null
+}
+
+const sameRoleSet = (a, b) => a.length === b.length && a.every(x => b.includes(x))
+
+// 格子是否適用這位成員：格子沒限定流派，或包含成員目前流派
+const templateFitsMember = (slot, member) => {
+  const cfg = slot?.templateConfig
+  if (!cfg || !member) return false
+  const schools = cfg.schools || []
+  return schools.length === 0 || schools.includes(member.currentSchool)
+}
+
+const slotHasTemplateInfo = (slot) => {
+  const cfg = slot?.templateConfig
+  return !!cfg && ((cfg.roles || []).length > 0 || SKILL_KEYS.some(k => cfg[k]))
+}
+
+const describeTemplate = (slot) => {
+  const cfg = slot?.templateConfig || {}
+  return [
+    (cfg.roles || []).join('、'),
+    cfg.jueji && `絕技 ${cfg.jueji}`,
+    cfg.qunxia && `群俠 ${cfg.qunxia}`,
+    cfg.zhuangbei && `技能 ${cfg.zhuangbei}`
+  ].filter(Boolean).join('；')
+}
+
+// 放人進格子時決定職能與技能
+const applyRolesOnPlace = (slot, member) => {
+  const memberRoles = Array.isArray(member.rolePreference) ? [...member.rolePreference] : []
+  if (!templateFitsMember(slot, member)) {
+    if (member.rolePreference) slot.roles = memberRoles
+    return
+  }
+  const cfg = slot.templateConfig
+  // 成員本身沒有技能/絕技資料，空白的就帶入格子設定
+  SKILL_KEYS.forEach(k => { if (!slot[k] && cfg[k]) slot[k] = cfg[k] })
+
+  const tplRoles = [...(cfg.roles || [])]
+  if (tplRoles.length === 0) {
+    slot.roles = memberRoles
+  } else if (memberRoles.length === 0 || sameRoleSet(memberRoles, tplRoles) || tplPreferTemplate.value) {
+    slot.roles = tplRoles
+  } else {
+    // 先顯示成員擅長，等使用者決定
+    slot.roles = memberRoles
+    tplApplyDontAsk.value = false
+    tplApplyPrompt.value = { slotId: slot.id, memberId: member.id, memberName: member.name, memberRoles, tplRoles }
+  }
+}
+
+const resolveTplPrompt = (useTemplate) => {
+  const p = tplApplyPrompt.value
+  if (!p) return
+  if (useTemplate && canEditBoard.value) {
+    const slot = findSlotById(p.slotId)
+    if (slot && slot.assignedMember?.id === p.memberId) slot.roles = [...p.tplRoles]
+  }
+  if (tplApplyDontAsk.value) {
+    tplPreferTemplate.value = true
+    try { localStorage.setItem(tplPreferKey(), '1') } catch (e) { /* 無法存取時略過 */ }
+  }
+  tplApplyPrompt.value = null
+}
+
+// 排表信息視窗：把格子設定填進表單（按保存才生效）
+const fillSlotInfoFromTemplate = () => {
+  const cfg = activeSlotForModal.value?.templateConfig
+  if (!cfg) return
+  if ((cfg.roles || []).length) tempSlotRoles.value = [...cfg.roles]
+  if (cfg.jueji) tempSlotJueji.value = cfg.jueji
+  if (cfg.qunxia) tempSlotQunxia.value = cfg.qunxia
+  if (cfg.zhuangbei) tempSlotZhuangbei.value = cfg.zhuangbei
+}
+
+// ================= 勾選模式 =================
+const selectMode = ref(false)
+const selectedSlotIds = ref([])
+const showBulkAssignModal = ref(false)
+const bulkForm = ref({ roles: [], clearRoles: false, jueji: '', qunxia: [], zhuangbei: [] })
+
+const selectedSlots = computed(() => selectedSlotIds.value.map(findSlotById).filter(Boolean))
+const selectedSlotStats = computed(() => {
+  const filled = selectedSlots.value.filter(s => s.assignedMember).length
+  return { filled, empty: selectedSlots.value.length - filled }
+})
+
+const enterSelectMode = () => {
+  if (!canEditBoard.value) return
+  selectMode.value = true
+  selectedSlotIds.value = []
+}
+const exitSelectMode = () => {
+  selectMode.value = false
+  selectedSlotIds.value = []
+  showBulkAssignModal.value = false
+}
+watch(canEditBoard, (v) => { if (!v) exitSelectMode() })
+
+const toggleSlotSelected = (slot) => {
+  const idx = selectedSlotIds.value.indexOf(slot.id)
+  if (idx > -1) selectedSlotIds.value.splice(idx, 1)
+  else selectedSlotIds.value.push(slot.id)
+}
+
+const selectAllFilledSlots = () => {
+  const ids = []
+  ;(matrixTeams.value || []).forEach(t => (t.squads || []).forEach(sq => (sq.slots || []).forEach(s => {
+    if (s.assignedMember) ids.push(s.id)
+  })))
+  selectedSlotIds.value = ids
+}
+
+// 勾選的有人格子：套用格子設定（格子有填的欄位才覆蓋）
+const applyTemplateToSelected = () => {
+  if (!canEditBoard.value) return
+  let applied = 0
+  let skipped = 0
+  selectedSlots.value.forEach(slot => {
+    if (!slot.assignedMember) return
+    if (!slotHasTemplateInfo(slot) || !templateFitsMember(slot, slot.assignedMember)) { skipped++; return }
+    const cfg = slot.templateConfig
+    if ((cfg.roles || []).length) slot.roles = [...cfg.roles]
+    SKILL_KEYS.forEach(k => { if (cfg[k]) slot[k] = cfg[k] })
+    applied++
+  })
+  notify(applied
+    ? `已套用格子設定到 ${applied} 人${skipped ? `；${skipped} 格沒有格子設定或流派不符，未變更` : ''}。`
+    : '勾選的格子沒有可套用的格子設定（或流派不符）。')
+}
+
+const openBulkAssignModal = () => {
+  if (!canEditBoard.value || !selectedSlotIds.value.length) return
+  bulkForm.value = { roles: [], clearRoles: false, jueji: '', qunxia: [], zhuangbei: [] }
+  showBulkAssignModal.value = true
+}
+
+const toggleBulkListItem = (key, val) => {
+  const list = bulkForm.value[key]
+  const idx = list.indexOf(val)
+  if (idx > -1) list.splice(idx, 1)
+  else list.push(val)
+}
+
+const applyBulkAssign = () => {
+  if (!canEditBoard.value) return
+  const f = bulkForm.value
+  const roles = f.clearRoles ? [] : (f.roles.length ? [...f.roles] : null) // null = 不變更
+  const values = {
+    jueji: f.jueji.trim(),
+    qunxia: f.qunxia.join(', '),
+    zhuangbei: f.zhuangbei.join(', ')
+  }
+  if (roles === null && !SKILL_KEYS.some(k => values[k])) return notify('請至少選一項要指定的職能或技能。')
+
+  selectedSlots.value.forEach(slot => {
+    // 有人 → 改成員在這格的設定；空格 → 改格子設定（之後放人自動套用）
+    if (!slot.assignedMember) {
+      slot.templateConfig = { schools: [], roles: [], jueji: '', qunxia: '', zhuangbei: '', desc: '', ...(slot.templateConfig || {}) }
+    }
+    // 從響應式物件重新取，確保修改會觸發同步
+    const target = slot.assignedMember ? slot : slot.templateConfig
+    if (roles !== null) target.roles = [...roles]
+    SKILL_KEYS.forEach(k => { if (values[k]) target[k] = values[k] })
+  })
+  const { filled, empty } = selectedSlotStats.value
+  showBulkAssignModal.value = false
+  notify(`已更新 ${filled} 位成員${empty ? `、${empty} 個格子設定` : ''}。`)
 }
 
 const toggleConfigSchool = (sName) => {
@@ -2902,6 +3234,26 @@ onBeforeUnmount(() => {
 .incognito-banner-text { flex: 1; min-width: 0; line-height: 1.5; }
 .incognito-saved { margin-left: 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; }
 .incognito-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* 勾選模式與格子設定套用 */
+.btn-select-mode { display: inline-flex; align-items: center; gap: 4px; background: var(--c-surface); border: 1px solid #3b82f6; color: #2563eb; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap; }
+.btn-select-mode.active { background: #3b82f6; color: #fff; }
+html[data-theme="dark"] .btn-select-mode { color: #93c5fd; }
+html[data-theme="dark"] .btn-select-mode.active { color: #fff; }
+.tpl-prefer-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(59,130,246,0.12); color: var(--c-text-2); border: 1px solid rgba(59,130,246,0.4); cursor: pointer; white-space: nowrap; }
+.select-mode-bar { position: sticky; bottom: 12px; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--c-surface); border: 1px solid #3b82f6; box-shadow: 0 6px 20px rgba(0,0,0,0.25); }
+.select-mode-count { font-size: 13px; color: var(--c-text); margin-right: auto; }
+.select-mode-sub { font-size: 12px; color: var(--c-muted); }
+.btn-primary-sm:disabled { opacity: 0.5; cursor: not-allowed; }
+.margin-r-auto { margin-right: auto; }
+.tpl-prompt-icon { color: #3b82f6; }
+.tpl-compare-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--c-surface-2); text-align: left; font-size: 13px; color: var(--c-text); display: flex; flex-direction: column; gap: 4px; }
+.tpl-compare-label { display: inline-block; width: 64px; color: var(--c-muted); font-size: 12px; }
+.tpl-dont-ask { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; font-size: 12px; color: var(--c-text-2); text-align: left; cursor: pointer; }
+.tpl-dont-ask input { margin-top: 2px; }
+.bulk-hint { margin: 0; font-size: 12px; color: var(--c-muted); line-height: 1.6; }
+.bulk-clear-toggle { float: right; font-size: 12px; font-weight: normal; color: var(--c-muted); cursor: pointer; }
+.bulk-field { width: 100%; box-sizing: border-box; }
+.role-pill-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 html[data-theme="dark"] .btn-incognito { color: #c4b5fd; border-color: #8b5cf6; }
 html[data-theme="dark"] .btn-incognito.active { color: #fff; }
 html[data-theme="dark"] .incognito-banner-icon { color: #c4b5fd; }
