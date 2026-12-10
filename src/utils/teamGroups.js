@@ -19,7 +19,8 @@ export const makeGroup = (existing = [], name = '') => {
   return {
     id: newGroupId(),
     name: name || `團隊${n}`,
-    color: GROUP_COLORS[existing.length % GROUP_COLORS.length],
+    // 優先用還沒被用過的顏色，避免和既有團隊撞色
+    color: GROUP_COLORS.find(c => !existing.some(g => g.color === c)) || GROUP_COLORS[existing.length % GROUP_COLORS.length],
     names: []
   }
 }
