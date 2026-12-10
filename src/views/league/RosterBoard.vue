@@ -470,7 +470,7 @@
                         </div>
                         <div v-if="activeBatchDropdown === ('role_' + m.slotId)" class="skill-dropdown-panel" @click.stop>
                           <div 
-                            v-for="r in personalRoleOptions" 
+                            v-for="r in pickRoles(personalRoleOptions, m.rolesList)" 
                             :key="r" 
                             :class="['dropdown-item', { selected: isBatchRowRoleSelected(m, r) }]"
                             @click.stop="toggleBatchRowRole(m, r)"
@@ -478,6 +478,7 @@
                             <span>{{ r }}</span>
                             <i v-if="isBatchRowRoleSelected(m, r)" class="mdi mdi-check check-icon"></i>
                           </div>
+                          <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                         </div>
                       </div>
                     </td>
@@ -559,13 +560,14 @@
           <p class="sub-hint-text margin-b">將為選中的 {{ selectedBatchMembers.length }} 名成員統一設定職能 (可多選)：</p>
           <div class="role-pills-grid">
             <button 
-              v-for="r in personalRoleOptions" 
+              v-for="r in pickRoles(personalRoleOptions, tempBatchRolePills)" 
               :key="r"
               :class="['role-pill-btn', { active: tempBatchRolePills.includes(r) }]"
               @click="toggleTempBatchRolePill(r)"
             >
               {{ r }}
             </button>
+            <HiddenRolesToggle :options="personalRoleOptions" />
           </div>
         </div>
         <div class="modal-footer space-between gap-large margin-t">
@@ -762,7 +764,7 @@
                       <td>
                         <select v-model="sq.zhineng" class="table-select flex-1">
                           <option value="">選擇職能</option>
-                          <option v-for="roleOpt in squadRoleOptions" :key="roleOpt" :value="roleOpt">
+                          <option v-for="roleOpt in pickRoles(squadRoleOptions, sq.zhineng, 'squad')" :key="roleOpt" :value="roleOpt">
                             {{ roleOpt }}
                           </option>
                         </select>
@@ -828,13 +830,14 @@
             <div class="block-title">◆ 聯賽職能</div>
             <div class="role-pills-grid margin-t">
               <button 
-                v-for="r in personalRoleOptions" 
+                v-for="r in pickRoles(personalRoleOptions, tempSlotRoles)" 
                 :key="r"
                 :class="['role-pill-btn', { active: tempSlotRoles.includes(r) }]"
                 @click="canEditBoard && toggleTempSlotRole(r)"
               >
                 {{ r }}
               </button>
+              <HiddenRolesToggle v-if="canEditBoard" :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -947,13 +950,14 @@
             <div class="block-title">推薦職能</div>
             <div class="role-tag-grid">
               <button 
-                v-for="rName in personalRoleOptions" 
+                v-for="rName in pickRoles(personalRoleOptions, tempConfigRoles)" 
                 :key="rName"
                 :class="['role-tag-btn', { active: tempConfigRoles.includes(rName) }]"
                 @click="toggleConfigRole(rName)"
               >
                 {{ rName }}
               </button>
+              <HiddenRolesToggle :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -1113,7 +1117,7 @@
                 </div>
                 <div v-if="showRoleDropdownInMemberEdit" class="custom-select-dropdown">
                   <div 
-                    v-for="r in personalRoleOptions" 
+                    v-for="r in pickRoles(personalRoleOptions, memberEditForm.rolePrefList)" 
                     :key="r" 
                     :class="['dropdown-item', { selected: memberEditForm.rolePrefList.includes(r) }]"
                     @click="toggleRolePrefInMemberEdit(r)"
@@ -1121,6 +1125,7 @@
                     <span>{{ r }}</span>
                     <i v-if="memberEditForm.rolePrefList.includes(r)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -1217,7 +1222,7 @@
                 </div>
                 <div v-if="showRoleDropdownInNewMember" class="custom-select-dropdown">
                   <div 
-                    v-for="r in personalRoleOptions" 
+                    v-for="r in pickRoles(personalRoleOptions, newMemberForm.rolePrefList)" 
                     :key="r" 
                     :class="['dropdown-item', { selected: newMemberForm.rolePrefList.includes(r) }]"
                     @click="toggleRolePrefInNewMember(r)"
@@ -1225,6 +1230,7 @@
                     <span>{{ r }}</span>
                     <i v-if="newMemberForm.rolePrefList.includes(r)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -1286,12 +1292,13 @@
             </div>
             <div class="role-pills-grid margin-t">
               <button
-                v-for="r in personalRoleOptions"
+                v-for="r in pickRoles(personalRoleOptions, bulkForm.roles)"
                 :key="r"
                 :disabled="bulkForm.clearRoles"
                 :class="['role-pill-btn', { active: bulkForm.roles.includes(r) }]"
                 @click="toggleBulkListItem('roles', r)"
               >{{ r }}</button>
+              <HiddenRolesToggle :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -1360,6 +1367,8 @@
 </template>
 
 <script setup>
+import HiddenRolesToggle from '../../components/HiddenRolesToggle.vue'
+import { pickRoles } from '../../utils/hiddenRoles'
 import { ref, computed, onMounted, onBeforeUnmount, watch, inject, toRaw } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { flattenBoard, diffMaps, applyPatch, fullPatch, memberIdsInPatch, materializeBoard, reconcileBoard, dedupeBoardIds } from './rosterSync'
@@ -3278,6 +3287,7 @@ html[data-theme="dark"] .btn-select-mode.active { color: #fff; }
 .select-mode-sub { font-size: 12px; color: var(--c-muted); }
 .btn-primary-sm:disabled { opacity: 0.5; cursor: not-allowed; }
 .margin-r-auto { margin-right: auto; }
+.dropdown-hidden-toggle-row { padding: 6px 10px; }
 .tpl-prompt-icon { color: #3b82f6; }
 .tpl-compare-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--c-surface-2); text-align: left; font-size: 13px; color: var(--c-text); display: flex; flex-direction: column; gap: 4px; }
 .tpl-compare-label { display: inline-block; width: 64px; color: var(--c-muted); font-size: 12px; }

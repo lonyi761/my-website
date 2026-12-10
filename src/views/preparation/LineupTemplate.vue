@@ -252,7 +252,7 @@
             <label>小隊職能：</label>
             <select v-model="squadForm.zhineng" class="flex-1">
               <option value="">選擇小隊職能</option>
-              <option v-for="sq in squadRoleOptions" :key="sq" :value="sq">{{ sq }}</option>
+              <option v-for="sq in pickRoles(squadRoleOptions, squadForm.zhineng, 'squad')" :key="sq" :value="sq">{{ sq }}</option>
             </select>
           </div>
           <div class="form-row align-start margin-t">
@@ -308,13 +308,14 @@
             <div class="block-title">推薦職能</div>
             <div class="role-tag-grid">
               <button 
-                v-for="rName in personalRoleOptions" 
+                v-for="rName in pickRoles(personalRoleOptions, slotForm.zhineng_list)" 
                 :key="rName"
                 :class="['role-tag-btn', { active: slotForm.zhineng_list.includes(rName) }]"
                 @click="toggleSlotRole(rName)"
               >
                 {{ rName }}
               </button>
+              <HiddenRolesToggle :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -473,6 +474,8 @@
 </template>
 
 <script setup>
+import HiddenRolesToggle from '../../components/HiddenRolesToggle.vue'
+import { pickRoles } from '../../utils/hiddenRoles'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
