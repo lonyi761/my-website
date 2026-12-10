@@ -49,6 +49,24 @@
         <span>只看神兵</span>
         <span class="godly-switch"><span class="godly-switch-knob"></span></span>
       </button>
+
+      <!-- 身分篩選：預設只列本幫（幫眾、學徒），外援／退幫要打開才列出 -->
+      <div class="status-toggle-row">
+        <button
+          type="button"
+          :class="['status-toggle', 'ext', { active: showExternal }]"
+          :aria-pressed="showExternal"
+          title="列出身分為「外援」的成員"
+          @click="showExternal = !showExternal"
+        >顯示外援<span v-if="statusCount('外援')" class="status-toggle-count">{{ statusCount('外援') }}</span></button>
+        <button
+          type="button"
+          :class="['status-toggle', 'left', { active: showLeft }]"
+          :aria-pressed="showLeft"
+          title="列出身分為「退幫」的成員"
+          @click="showLeft = !showLeft"
+        >顯示退幫<span v-if="statusCount('退幫')" class="status-toggle-count">{{ statusCount('退幫') }}</span></button>
+      </div>
     </div>
 
     <!-- 流派 Icon 快篩列 -->
@@ -101,6 +119,7 @@
               />
             </div>
             <span class="drag-card-name">{{ m.name }}</span>
+            <span v-if="m.status === '外援' || m.status === '退幫'" :class="['drag-card-status', m.status === '外援' ? 'ext' : 'left']">{{ m.status }}</span>
           </div>
 
           <div v-if="getUnassignedMembersBySchool(s.name).length === 0" class="empty-sub-text">
@@ -131,6 +150,7 @@
           />
         </div>
         <span class="drag-card-name">{{ m.name }}</span>
+        <span v-if="m.status === '外援' || m.status === '退幫'" :class="['drag-card-status', m.status === '外援' ? 'ext' : 'left']">{{ m.status }}</span>
       </div>
 
       <div v-if="allUnassignedMembersList.length === 0" class="empty-sub-text">
@@ -165,6 +185,16 @@ const onlyGodlyWeapon = computed({
 })
 
 const expandedSchools = ref([])
+
+// 身分篩選（預設只列幫眾、學徒）
+const showExternal = ref(false)
+const showLeft = ref(false)
+const matchStatus = (m) => {
+  if (m.status === '外援') return showExternal.value
+  if (m.status === '退幫') return showLeft.value
+  return true
+}
+const statusCount = (st) => (props.allMembers || []).filter(m => m && !m.assigned && m.status === st).length
 
 const getSchoolImg = (fileName) => {
   if (!fileName) return ''
@@ -217,7 +247,7 @@ const getUnassignedMembersBySchool = (schoolName) => {
 
     const matchGodly = !onlyGodlyWeapon.value || !!m.hasGodlyWeapon
 
-    return matchSchool && notAssigned && matchSearch && matchGodly
+    return matchSchool && notAssigned && matchSearch && matchGodly && matchStatus(m)
   })
 }
 
@@ -244,7 +274,7 @@ const allUnassignedMembersList = computed(() => {
 
     const matchGodly = !onlyGodlyWeapon.value || !!m.hasGodlyWeapon
 
-    return notAssigned && matchSearch && matchSchool && matchGodly
+    return notAssigned && matchSearch && matchSchool && matchGodly && matchStatus(m)
   })
 })
 </script>
@@ -280,6 +310,14 @@ const allUnassignedMembersList = computed(() => {
 
 .pending-search-input { width: 100%; padding: 6px 10px; border: 1px solid var(--c-border-strong); border-radius: 6px; font-size: 12px; outline: none; box-sizing: border-box; }
 
+.status-toggle-row { display: flex; gap: 6px; margin-top: 6px; }
+.status-toggle { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--c-border-strong); border-radius: 6px; background: var(--c-surface); color: var(--c-muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.status-toggle.ext.active { border-color: #f59e0b; color: var(--c-warn-text); background: var(--c-warn-soft); }
+.status-toggle.left.active { border-color: var(--c-text-2); color: var(--c-text); background: var(--c-surface-3); }
+.status-toggle-count { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--c-surface-3); color: var(--c-text-2); }
+.drag-card-status { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 4px; flex-shrink: 0; }
+.drag-card-status.ext { background: var(--c-warn-soft); color: var(--c-warn-text); }
+.drag-card-status.left { background: var(--c-surface-3); color: var(--c-muted); }
 .godly-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 1px solid var(--c-border-strong); border-radius: 6px; background: var(--c-surface); color: var(--c-muted); font-size: 12px; cursor: pointer; box-sizing: border-box; }
 .godly-toggle-star { color: #f59e0b; font-size: 13px; }
 .godly-toggle.active { border-color: #f59e0b; color: var(--c-text); font-weight: bold; }
