@@ -52,10 +52,10 @@ const titles = computed(() => {
 .tp-filter button + button { border-left: 1px solid var(--c-border-strong); }
 .tp-filter button.active { background: var(--c-primary-soft); color: var(--c-primary-text); font-weight: bold; }
 .tp-list { display: flex; flex-direction: column; }
-.tp-item { display: grid; grid-template-columns: 22px 56px 1fr auto; align-items: center; gap: 6px; padding: 7px 4px; border-bottom: 1px dashed var(--c-border); font-size: 13px; }
+.tp-item { display: grid; grid-template-columns: 22px 74px 1fr auto; align-items: center; gap: 6px; padding: 7px 4px; border-bottom: 1px dashed var(--c-border); font-size: 13px; }
 .tp-item:last-child { border-bottom: none; }
 .tp-icon { color: #f59e0b; font-size: 17px; }
-.tp-name { color: var(--c-muted); font-size: 12px; }
+.tp-name { color: var(--c-muted); font-size: 12px; white-space: nowrap; }
 .tp-player { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
 .tp-player img { width: 18px; height: 18px; }
 .tp-player.my { color: #3b82f6; }
