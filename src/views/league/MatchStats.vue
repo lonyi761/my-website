@@ -39,7 +39,7 @@
     <template v-else>
       <div v-if="looksMisparsed(current)" class="reparse-box">
         <i class="mdi mdi-alert-outline"></i>
-        <span>這場的擊敗、化羽、資源都是 0，應該是遊戲 12 月改版後的新格式，在網站修正前上傳的。{{ canEdit ? '請重新上傳同一份 CSV，就會讀到正確數據（分組與成員對應會保留）。' : '請有編輯權限的人重新上傳同一份 CSV。' }}</span>
+        <span>這場的擊敗、復活、資源都是 0，應該是遊戲 12 月改版後的新格式，在網站修正前上傳的。{{ canEdit ? '請重新上傳同一份 CSV，就會讀到正確數據（分組與成員對應會保留）。' : '請有編輯權限的人重新上傳同一份 CSV。' }}</span>
         <button v-if="canEdit" class="btn-tool" @click="pickFile"><i class="mdi mdi-upload"></i> 重新上傳</button>
       </div>
       <div v-if="current.share_id" class="share-box">

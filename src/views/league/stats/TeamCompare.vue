@@ -178,7 +178,7 @@ const emit = defineEmits(['update:source'])
 
 const REST = '__rest__'
 const OPP = '__opp__'
-const STAT_COUNT_KEYS = ['kills', 'assists', 'heavy', 'feather', 'bone']
+const STAT_COUNT_KEYS = ['kills', 'qq', 'assists', 'heavy', 'feather', 'bone']
 
 const level = ref('teams')
 const mode = ref('total')
@@ -286,8 +286,8 @@ const jobList = (jobs) => Object.entries(jobs).map(([job, count]) => ({ job, cou
 const MEMBER_METRICS = [
   { key: 'pvp', label: '玩家傷害' }, { key: 'bld', label: '建築傷害' },
   { key: 'heal', label: '治療' }, { key: 'tank', label: '承傷' },
-  { key: 'kills', label: '擊敗' }, { key: 'assists', label: '助攻' },
-  { key: 'heavy', label: '重傷' }, { key: 'feather', label: '化羽' },
+  { key: 'kills', label: '擊敗' }, { key: 'qq', label: '清泉' }, { key: 'assists', label: '助攻' },
+  { key: 'heavy', label: '重傷' }, { key: 'feather', label: '復活' },
   { key: 'bone', label: '焚骨' }, { key: 'res', label: '資源' }
 ]
 const memberView = ref('cards')

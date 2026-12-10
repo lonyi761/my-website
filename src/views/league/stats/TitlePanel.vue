@@ -13,7 +13,7 @@
         <span :class="['tp-player', t.player.side]">
           <img v-if="schoolIcon(t.player.job)" :src="schoolIcon(t.player.job)" alt="" />{{ t.player.name }}
         </span>
-        <span class="tp-value">{{ t.key === 'kills' || t.key === 'assists' || t.key === 'feather' || t.key === 'bone' ? t.value.toLocaleString() : formatStat(t.value) }}</span>
+        <span class="tp-value">{{ t.key === 'kills' || t.key === 'qq' || t.key === 'assists' || t.key === 'feather' || t.key === 'bone' ? t.value.toLocaleString() : formatStat(t.value) }}</span>
       </div>
       <p v-if="!titles.length" class="tp-empty">沒有數據</p>
     </div>

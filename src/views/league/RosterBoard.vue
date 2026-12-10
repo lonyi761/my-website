@@ -72,11 +72,10 @@
         <div class="matrix-toolbar">
           <div class="toolbar-left">
             <span class="toolbar-section-title">團隊配置</span>
-            <template v-if="!incognito">
-              <button class="btn-secondary-sm margin-l" :disabled="saveState === 'saving' || !canEditCurrentGuild" @click="saveSharedBoard({ manual: true })">
-                {{ saveState === 'saving' ? '保存中...' : '立即保存' }}
-              </button>
-              <span v-if="canEditCurrentGuild && saveStateText" :class="['save-state-text', saveState]" :title="saveStateTitle">{{ saveStateText }}</span>
+            <!-- 排表即時同步、自動儲存，不需要按保存；只有儲存失敗時才出現「重試」 -->
+            <template v-if="!incognito && canEditCurrentGuild">
+              <span :class="['save-state-text', 'margin-l', saveState]" :title="saveStateTitle"><i :class="['mdi', saveState === 'error' ? 'mdi-cloud-alert' : 'mdi-cloud-check-outline']"></i> {{ saveStateText || '即時同步・自動儲存' }}</span>
+              <button v-if="saveState === 'error'" class="btn-secondary-sm margin-l" @click="saveSharedBoard({ manual: true })">重試</button>
             </template>
             <button v-if="canEditBoard && matrixTeams.length < 5" class="btn-primary-sm margin-l" @click="addTeam">+ 添加團隊</button>
             <button class="btn-secondary-sm margin-l" :disabled="!canEditBoard" @click="openBatchEditModal">批量編輯</button>
@@ -1509,7 +1508,7 @@ const saveStateText = computed(() => ({
 })[saveState.value] || '')
 const saveStateTitle = computed(() =>
   saveState.value === 'error'
-    ? `儲存失敗：${lastSaveError.value}（按「立即保存」重試）`
+    ? `儲存失敗：${lastSaveError.value}（按「重試」再試一次）`
     : '修改會即時同步給線上的人，並自動儲存到雲端'
 )
 

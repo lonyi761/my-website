@@ -90,7 +90,7 @@ const props = defineProps({
 })
 
 const COLUMNS = [
-  { key: 'kills', label: '擊敗', dec: true }, { key: 'assists', label: '助攻', dec: true },
+  { key: 'kills', label: '擊敗', dec: true }, { key: 'qq', label: '清泉', dec: true }, { key: 'assists', label: '助攻', dec: true },
   { key: 'pvp', label: '玩家傷害' }, { key: 'bld', label: '建築傷害' },
   { key: 'heal', label: '治療' }, { key: 'tank', label: '承傷' },
   { key: 'heavy', label: '重傷', dec: true, lowerIsBetter: true }

@@ -141,7 +141,7 @@ const props = defineProps({
 })
 
 const JOB_COLUMNS = [
-  { key: 'kills', label: '擊敗', fmt: 'dec' }, { key: 'pvp', label: '玩傷', fmt: 'stat' },
+  { key: 'kills', label: '擊敗', fmt: 'dec' }, { key: 'qq', label: '清泉', fmt: 'dec' }, { key: 'pvp', label: '玩傷', fmt: 'stat' },
   { key: 'bld', label: '塔傷', fmt: 'stat' }, { key: 'heal', label: '治療', fmt: 'stat' },
   { key: 'tank', label: '承傷', fmt: 'stat' }, { key: 'heavy', label: '重傷', fmt: 'dec' }
 ]
