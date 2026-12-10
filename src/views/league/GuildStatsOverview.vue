@@ -21,7 +21,7 @@
         <option value="">全部類型</option>
         <option value="幫會聯賽">幫會聯賽</option>
         <option value="俱樂部比賽">俱樂部比賽</option>
-        <option value="寒烽決影">寒烽決影</option>
+        <option value="約戰">約戰</option>
       </select>
       <div class="pill-group">
         <button :class="['pill', { active: mode === 'avg' }]" @click="mode = 'avg'">每場平均</button>

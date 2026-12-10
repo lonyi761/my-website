@@ -1089,6 +1089,7 @@
               <select v-model="memberEditForm.status" class="flex-1 select-field">
                 <option value="幫眾">幫眾</option>
                 <option value="學徒">學徒</option>
+                <option value="外援">外援</option>
                 <option value="退幫">退幫</option>
               </select>
             </div>
@@ -1194,6 +1195,7 @@
               <select v-model="newMemberForm.status" class="flex-1 select-field">
                 <option value="幫眾">幫眾</option>
                 <option value="學徒">學徒</option>
+                <option value="外援">外援</option>
                 <option value="退幫">退幫</option>
               </select>
             </div>

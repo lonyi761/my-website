@@ -183,7 +183,7 @@
                     <div v-if="activeStatusPopoverMemberId === member.id" class="status-popover-box">
                       <div class="popover-arrow"></div>
                       <button 
-                        v-for="st in ['幫眾', '學徒', '退幫']" 
+                        v-for="st in ['幫眾', '學徒', '外援', '退幫']" 
                         :key="st"
                         :class="['popover-status-btn', getStatusClass(st), { active: member.status === st }]"
                         @click="quickSwitchStatus(member, st)"
@@ -329,6 +329,7 @@
               <select v-model="memberForm.status">
                 <option value="幫眾">幫眾</option>
                 <option value="學徒">學徒</option>
+                <option value="外援">外援</option>
                 <option value="退幫">退幫</option>
               </select>
             </div>
@@ -510,6 +511,7 @@
                   <option value="">不修改</option>
                   <option value="幫眾">幫眾</option>
                   <option value="學徒">學徒</option>
+                  <option value="外援">外援</option>
                   <option value="退幫">退幫</option>
                 </select>
               </div>
@@ -885,7 +887,7 @@ const filteredMembers = computed(() => {
       return sortOrder.value === 'asc' ? res : -res
     })
   } else if (sortField.value === 'status') {
-    const statusOrder = { '幫眾': 1, '學徒': 2, '退幫': 3 }
+    const statusOrder = { '幫眾': 1, '學徒': 2, '外援': 3, '退幫': 4 }
     list.sort((a, b) => {
       const orderA = statusOrder[a.status] || 99
       const orderB = statusOrder[b.status] || 99
@@ -929,6 +931,7 @@ watch(filteredMembers, (list) => {
 const getStatusClass = (status) => {
   if (status === '幫眾') return 'status-green'
   if (status === '學徒') return 'status-blue'
+  if (status === '外援') return 'status-orange'
   return 'status-gray'
 }
 
@@ -1549,6 +1552,7 @@ input:checked + .slider-sm:before { transform: translateX(14px); }
 .status-green { background: var(--c-success-soft); color: var(--c-success-text); }
 .status-blue { background: var(--c-primary-soft); color: var(--c-primary-text); }
 .status-gray { background: var(--c-surface-3); color: var(--c-muted); }
+.status-orange { background: var(--c-warn-soft, rgba(245,158,11,0.15)); color: var(--c-warn-text, #b45309); }
 
 .school-popover-box, .status-popover-box { position: absolute; bottom: 115%; left: 50%; transform: translateX(-50%); background: var(--c-surface); border-radius: 12px; padding: 8px 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); display: flex; gap: 8px; z-index: 100; white-space: nowrap; }
 .popover-arrow { position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 8px; height: 8px; background: var(--c-surface); }

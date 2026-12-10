@@ -27,7 +27,7 @@
               <option value="">聯賽類型</option>
               <option value="幫會聯賽">幫會聯賽</option>
               <option value="俱樂部比賽">俱樂部比賽</option>
-              <option value="寒烽決影">寒烽決影</option>
+              <option value="約戰">約戰</option>
             </select>
 
             <select v-model="filterParticipant" class="filter-select-sm">
@@ -150,7 +150,7 @@
               <div class="toggle-pill-group">
                 <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '幫會聯賽' }]" @click="leagueForm.type = '幫會聯賽'">幫會聯賽</button>
                 <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '俱樂部比賽' }]" @click="leagueForm.type = '俱樂部比賽'">俱樂部比賽</button>
-                <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '寒烽決影' }]" @click="leagueForm.type = '寒烽決影'">寒烽決影</button>
+                <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '約戰' }]" @click="leagueForm.type = '約戰'">約戰</button>
               </div>
             </div>
 
