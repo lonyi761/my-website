@@ -31,6 +31,7 @@
       <div v-if="showDropdown" class="user-dropdown-menu" @click.stop>
         <div class="account-info">
           <div class="account-info-row"><span>登入帳號</span><b>{{ username || '—' }}</b></div>
+          <div class="account-info-row"><span>暱稱</span><b>{{ nickname || '未設定' }}</b></div>
           <div class="account-info-row"><span>授權幫會</span><b>{{ guildNames || '—' }}</b></div>
           <div class="account-info-row"><span>到期日</span><b>{{ expireDate }}</b></div>
         </div>
@@ -54,10 +55,14 @@
 
         <div class="modal-body">
           <div class="form-row">
-            <label>顯示名稱：</label>
-            <input type="text" v-model="profileForm.username" placeholder="請輸入顯示名稱" class="input-field" />
+            <label>帳號名稱：</label>
+            <input type="text" :value="accountName" class="input-field" disabled />
           </div>
-          <p class="field-hint">只會改變顯示的名稱，登入時仍使用原本的帳號 ID（{{ username }}）。</p>
+          <div class="form-row">
+            <label>暱稱：</label>
+            <input type="text" v-model="profileForm.nickname" :maxlength="NICKNAME_MAX" placeholder="自己取一個暱稱（選填）" class="input-field" />
+          </div>
+          <p class="field-hint">暱稱會顯示在右上角，以及排表上方的線上名單（大家會看到是誰在編輯）；留空則顯示帳號名稱。登入時仍使用帳號 ID（{{ username }}）。最多 {{ NICKNAME_MAX }} 字。</p>
 
           <hr class="divider-line" />
           <div class="section-sub-title">修改密碼 (若無須修改可留空)</div>
@@ -111,7 +116,11 @@ const profile = computed(() => account?.profile.value || null)
 const guildNames = computed(() => account?.guildNames.value || '')
 const roleName = computed(() => (profile.value ? account.roleName.value : ''))
 const isSuperAdmin = computed(() => profile.value?.role === 'super_admin')
-const displayName = computed(() => profile.value?.username || props.username || '')
+// 帳號名稱（總管理員看到的名稱）；暱稱由使用者自己填，有填就優先顯示
+const NICKNAME_MAX = 20
+const accountName = computed(() => profile.value?.username || props.username || '')
+const nickname = computed(() => (profile.value?.nickname || '').trim())
+const displayName = computed(() => nickname.value || accountName.value)
 const expireDate = computed(() => {
   if (profile.value?.role === 'super_admin') return '永久'
   return profile.value?.expire_at ? profile.value.expire_at.split('T')[0] : '—'
@@ -122,7 +131,7 @@ const isSaving = ref(false)
 const userEmail = ref('')
 
 const profileForm = ref({
-  username: '',
+  nickname: '',
   oldPassword: '',
   newPassword: '',
   confirmPassword: ''
@@ -133,7 +142,7 @@ const closeDropdown = () => { showDropdown.value = false }
 const openProfileModal = () => {
   showDropdown.value = false
   profileForm.value = {
-    username: displayName.value,
+    nickname: nickname.value,
     oldPassword: '',
     newPassword: '',
     confirmPassword: ''
@@ -153,10 +162,10 @@ const saveProfile = async () => {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return router.push('/login')
 
-  const newName = profileForm.value.username.trim()
+  const newNickname = profileForm.value.nickname.trim()
   const { oldPassword, newPassword, confirmPassword } = profileForm.value
 
-  if (!newName) return notify('請輸入顯示名稱！')
+  if (newNickname.length > NICKNAME_MAX) return notify(`暱稱最多 ${NICKNAME_MAX} 個字！`)
 
   // 若使用者填寫了新密碼，進行舊密碼驗證流程
   if (newPassword || oldPassword) {
@@ -196,17 +205,17 @@ const saveProfile = async () => {
     isSaving.value = true
   }
 
-  // 3. 更新 profiles 資料表名稱
+  // 3. 更新暱稱（profiles.nickname，留空＝顯示帳號名稱）
   try {
     const error = getWriteError(await supabase
       .from('profiles')
-      .update({ username: newName })
+      .update({ nickname: newNickname || null })
       .eq('id', session.user.id)
       .select('id'))
     if (error) throw new Error(error)
 
     // 直接更新頂部列的名稱，不用重新整理頁面（提示才不會被刷新蓋掉）
-    if (account?.profile.value) account.profile.value.username = newName
+    if (account?.profile.value) account.profile.value.nickname = newNickname || null
     showProfileModal.value = false
     notify('個人資料已更新！')
   } catch (err) {

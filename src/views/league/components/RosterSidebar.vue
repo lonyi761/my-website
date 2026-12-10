@@ -10,7 +10,7 @@
       <div class="pending-title-group">
         <div class="title-left-box">
           <span class="pending-title">待選成員</span>
-          <button v-if="canEdit" class="btn-icon-add" @click="$emit('open-add-member')" title="新增成員">+</button>
+          <button v-if="canEdit && canAddMember" class="btn-icon-add" @click="$emit('open-add-member')" title="新增成員">+</button>
         </div>
 
         <!-- 流派 / 全員 切換按鈕 -->
@@ -149,6 +149,8 @@ const props = defineProps({
   availableSchools: { type: Array, default: () => [] },
   showSecondarySchool: Boolean,
   canEdit: { type: Boolean, default: true },
+  // 新增成員會寫入幫會成員名單，需要真正的編輯權（無痕草稿只能拖拽排表）
+  canAddMember: { type: Boolean, default: true },
   godlyOnly: { type: Boolean, default: false }
 })
 

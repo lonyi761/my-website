@@ -37,7 +37,7 @@
     <div v-if="activeTab === 'accounts' || activeTab === 'perms'" class="filter-bar">
       <div class="filter-search">
         <i class="mdi mdi-magnify"></i>
-        <input v-model="userKeyword" placeholder="搜尋帳號名稱" />
+        <input v-model="userKeyword" placeholder="搜尋帳號名稱或暱稱" />
       </div>
       <select v-model="guildFilter" class="filter-select">
         <option value="">全部幫會</option>
@@ -78,6 +78,7 @@
             <td class="font-bold">
               {{ getUserDisplayName(user) }}
               <span v-if="user.id === currentUserId" class="self-tag">你</span>
+              <div v-if="user.nickname" class="nickname-sub" title="使用者自己填的暱稱">暱稱：{{ user.nickname }}</div>
             </td>
 
             <td>
@@ -170,6 +171,7 @@
           <tr v-for="user in permUsers" :key="'perm_' + user.id">
             <td>
               <div class="font-bold">{{ getUserDisplayName(user) }}</div>
+              <div v-if="user.nickname" class="nickname-sub" title="使用者自己填的暱稱">暱稱：{{ user.nickname }}</div>
               <span :class="['role-badge', user.role]">{{ getRoleLabel(user.role) }}</span>
             </td>
             <td>
@@ -435,7 +437,7 @@ const userMatchesGuild = (user, gid) => {
 // 角色篩選只用在「帳號與天數」分頁；權限分頁固定列出總管理員以外的帳號
 const matchesFilters = (u, useRole) => {
   const k = userKeyword.value.trim().toLowerCase()
-  if (k && !getUserDisplayName(u).toLowerCase().includes(k) && !(u.email || '').toLowerCase().includes(k)) return false
+  if (k && !getUserDisplayName(u).toLowerCase().includes(k) && !(u.nickname || '').toLowerCase().includes(k) && !(u.email || '').toLowerCase().includes(k)) return false
   if (useRole && roleFilter.value && u.role !== roleFilter.value) return false
   if (statusFilter.value && getUserStatusClass(u) !== statusFilter.value) return false
   return userMatchesGuild(u, guildFilter.value)
@@ -842,4 +844,5 @@ onMounted(fetchData)
 .font-bold { font-weight: bold; }
 .text-red { color: #ef4444; }
 .text-center { text-align: center; }
+.nickname-sub { font-size: 11px; font-weight: normal; color: var(--c-muted); margin-top: 2px; }
 </style>
