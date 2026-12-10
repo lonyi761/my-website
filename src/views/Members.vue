@@ -10,7 +10,7 @@
       <aside class="guild-sidebar">
         <div class="sidebar-header">
           <h3>授權幫會</h3>
-          <button class="btn-add-guild" :disabled="isCreatingGuild" @click="openAddGuildModal">+ 新增幫會</button>
+          <button class="btn-add-guild" @click="openAddGuildModal">+ 新增幫會</button>
         </div>
         <ul class="guild-list">
           <li 
@@ -35,12 +35,24 @@
         </div>
       </aside>
 
+      <!-- 第一次使用（還沒有任何幫會）：引導建立幫會 -->
+      <main v-if="isLoaded && accessibleGuildList.length === 0" class="content-area">
+        <div class="welcome-card">
+          <i class="mdi mdi-flag-variant-outline welcome-icon"></i>
+          <h2>歡迎！先建立你的幫會</h2>
+          <p>建立後會一步步帶你加入成員：可以從幫戰數據拉人、只輸入名字再拖拽分配職業，或用截圖／Excel 導入。</p>
+          <button class="btn-primary btn-large" @click="openAddGuildModal"><i class="mdi mdi-plus"></i> 建立我的幫會</button>
+          <p class="welcome-sub">如果你是要加入別人的幫會，請聯繫該幫會的管理員或總管理員替你開權限。</p>
+        </div>
+      </main>
+
       <!-- 右側：成員資料表格 -->
-      <main class="content-area">
+      <main v-else class="content-area">
         <div class="toolbar">
           <div class="left-actions">
             <input type="text" v-model="searchQuery" placeholder="搜尋角色名..." class="search-input" />
             <button class="btn-primary" :disabled="!currentGuildName || !canEditCurrentGuild" @click="openMemberModal()">新增成員</button>
+            <button class="btn-secondary" :disabled="!currentGuildName || !canEditCurrentGuild" title="從幫戰數據拉人，或只輸入名字再拖拽分配職業" @click="openOnboarding">快速加入成員</button>
             <button class="btn-secondary" :disabled="!currentGuildName || !canEditCurrentGuild" @click="openImportModal">截圖/EXCEL導入</button>
             <button class="btn-secondary" @click="openBatchModal" :disabled="selectedMemberIds.length === 0 || !canEditCurrentGuild">
               批量操作 {{ selectedMemberIds.length > 0 ? `(${selectedMemberIds.length})` : '' }}
@@ -201,7 +213,13 @@
               </tr>
               <tr v-if="filteredMembers.length === 0">
                 <td :colspan="11" class="empty-cell">
-                  {{ accessibleGuildList.length === 0 ? '請先新增幫會或聯繫管理員指派幫會權限' : '暫無成員資料' }}
+                  <!-- 幫會還沒有任何成員：提供導引入口 -->
+                  <div v-if="isLoaded && currentGuildId && canEditCurrentGuild && getGuildMemberCount(currentGuildId) === 0" class="empty-guide">
+                    <p>「{{ currentGuildName }}」還沒有成員。</p>
+                    <button class="btn-primary" @click="openOnboarding"><i class="mdi mdi-account-multiple-plus-outline"></i> 開始加入成員</button>
+                    <span>可從幫戰數據拉人、只輸入名字再拖拽分配職業，或用截圖／Excel 導入</span>
+                  </div>
+                  <template v-else>{{ accessibleGuildList.length === 0 ? '請先新增幫會或聯繫管理員指派幫會權限' : '暫無成員資料' }}</template>
                 </td>
               </tr>
             </tbody>
@@ -542,6 +560,18 @@
       </div>
     </div>
 
+    <!-- 新幫會導引／快速加入成員 -->
+    <GuildOnboarding
+      v-if="onboarding"
+      :guild="onboarding.guild"
+      :members="members"
+      :guilds="allGuilds"
+      @guild-created="onGuildCreated"
+      @members-created="fetchCloudData"
+      @open-import="openImportFromGuide"
+      @close="onboarding = null"
+    />
+
     <!-- 刪除確認 Modal -->
     <div v-if="showConfirmModal" class="modal-overlay" @click.self="showConfirmModal = false">
       <div class="modal-card confirm-modal-card">
@@ -571,6 +601,7 @@ import { notify } from '../utils/notify'
 import { isSuperAdmin as isSuperAdminProfile, canEditGuild as canEditGuildFor, viewableGuilds, editableGuilds } from '../utils/permissions'
 import { uniqueList } from '../utils/uniqueList'
 import { SCHOOLS, SCHOOL_NAMES, getSchoolImg } from '../constants/schools'
+import GuildOnboarding from './members/GuildOnboarding.vue'
 
 const username = ref('VIP')
 const userProfile = ref(null)
@@ -710,7 +741,8 @@ const importSummaryText = ref('')
 
 const showBatchModal = ref(false)
 const batchTargetGuild = ref('') // 幫會 ID
-const isCreatingGuild = ref(false)
+// 第一次讀完幫會清單後才決定要不要顯示「建立我的幫會」，避免讀取中閃一下
+const isLoaded = ref(false)
 const isBatchProcessing = ref(false)
 const batchProgress = ref(0)
 const batchStatusText = ref('')
@@ -803,6 +835,7 @@ const fetchCloudData = async () => {
       importTimeFormatted: formatDateTime(m.created_at)
     }))
   }
+  isLoaded.value = true
 }
 
 watch(currentGuildId, (newGId) => {
@@ -918,23 +951,29 @@ const quickSwitchStatus = async (member, status) => {
   }
 }
 
-const openAddGuildModal = async () => {
-  if (isCreatingGuild.value) return
-  const name = (prompt('請輸入新幫會名稱：') || '').trim()
-  if (!name) return
-  if (name.length > 30) return notify('幫會名稱最多 30 個字。')
+// 新幫會導引：{ guild: null } 從建立幫會開始；{ guild } 直接到加入成員
+const onboarding = ref(null)
 
-  // 由資料庫函式建立幫會，並把新幫會加入建立者的可查看、可編輯權限
-  isCreatingGuild.value = true
-  try {
-    const { data, error } = await supabase.rpc('create_guild', { guild_name: name })
-    if (error) return notify('新增幫會失敗：' + error.message)
-    const newGuild = Array.isArray(data) ? data[0] : data
-    await fetchCloudData()
-    if (newGuild?.id) currentGuildId.value = newGuild.id
-  } finally {
-    isCreatingGuild.value = false
-  }
+const openAddGuildModal = () => {
+  onboarding.value = { guild: null }
+}
+
+const openOnboarding = () => {
+  const g = accessibleGuildList.value.find(item => item.id === currentGuildId.value)
+  if (g && canEditGuild(g.id)) onboarding.value = { guild: { id: g.id, name: g.name } }
+}
+
+// 導引中建立了幫會（資料庫函式已把幫會加入建立者的查看、編輯權限）：重新讀取並切到新幫會
+const onGuildCreated = async (guild) => {
+  await fetchCloudData()
+  currentGuildId.value = guild.id
+}
+
+// 導引選了「截圖 / Excel 導入」：改開原本的導入彈窗，並預先選好幫會
+const openImportFromGuide = (guildId) => {
+  onboarding.value = null
+  openImportModal()
+  importTargetGuild.value = guildId
 }
 
 const openEditGuildModal = (guild) => {
@@ -1522,6 +1561,15 @@ input:checked + .slider-sm:before { transform: translateX(14px); }
 .text-gray-sm { color: var(--c-muted); font-size: 12px; white-space: nowrap; }
 .action-btn-stacked { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .empty-cell { text-align: center; color: var(--c-faint); padding: 30px; }
+.empty-guide { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--c-text-3); }
+.empty-guide p { margin: 0; font-size: 14px; font-weight: bold; color: var(--c-text-2); }
+.empty-guide span { font-size: 12px; color: var(--c-faint); }
+.welcome-card { max-width: 560px; margin: 60px auto; background: var(--c-surface); border-radius: 14px; padding: 32px 28px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.welcome-card h2 { margin: 0; font-size: 20px; color: var(--c-text); }
+.welcome-card p { margin: 0; font-size: 13px; color: var(--c-text-3); line-height: 1.7; }
+.welcome-icon { font-size: 44px; color: #3b82f6; }
+.welcome-sub { font-size: 12px !important; color: var(--c-faint) !important; }
+.btn-primary.btn-large { padding: 10px 22px; font-size: 14px; margin: 6px 0; }
 
 /* 批量彈窗卡片樣式 */
 .batch-section-card { background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: 8px; padding: 14px; }

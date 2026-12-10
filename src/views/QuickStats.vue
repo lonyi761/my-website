@@ -93,7 +93,23 @@
             :result="selected.result"
             :subtitle="selected.file_name"
             :file-label="selected.my_name + '_vs_' + selected.opp_name"
-          />
+            :extra-views="[{ key: 'teams', label: '團隊對比', icon: 'mdi-account-multiple-outline' }]"
+          >
+            <!-- 自訂分組：存在本機紀錄 -->
+            <template #extra>
+              <div class="team-card">
+                <TeamCompare
+                  :players="selected.my_players"
+                  :opp-players="selected.opp_players"
+                  :opp-name="selected.opp_name"
+                  :custom-groups="selected.custom_groups || []"
+                  can-save
+                  :save-groups="saveQuickGroups"
+                  save-hint="分組存在這台電腦的瀏覽器，不會上傳。"
+                />
+              </div>
+            </template>
+          </MatchReport>
         </template>
       </section>
     </div>
@@ -110,6 +126,7 @@ import { loadQuickRecords, saveQuickRecords, recordFingerprint, newRecordId, sor
 import Navbar from '../components/layout/Navbar.vue'
 import GuestBar from '../components/layout/GuestBar.vue'
 import MatchReport from './league/stats/MatchReport.vue'
+import TeamCompare from './league/stats/TeamCompare.vue'
 
 const records = ref(sortRecords(loadQuickRecords()))
 const selectedId = ref(records.value[0]?.id || '')
@@ -187,8 +204,24 @@ const swapSides = () => {
     my_name: r.opp_name, opp_name: r.my_name,
     my_players: r.opp_players, opp_players: r.my_players,
     result: r.result === 'win' ? 'loss' : r.result === 'loss' ? 'win' : '',
+    // 自訂分組跟著原本那一方走，交換回來時還在
+    custom_groups: r.opp_custom_groups || [], opp_custom_groups: r.custom_groups || [],
     swapped: !r.swapped
   })
+}
+
+// 團隊對比的自訂分組：存在這筆本機紀錄（不是分享內容的一部分，不影響分享連結）
+const saveQuickGroups = async (groups) => {
+  const r = selected.value
+  if (!r) return false
+  r.custom_groups = groups
+  const error = saveQuickRecords(records.value)
+  if (error) {
+    notify(error)
+    return false
+  }
+  notify('分組已保存在這台電腦。', 'success')
+  return true
 }
 
 const removeRecord = (r) => {
@@ -314,6 +347,7 @@ onMounted(async () => {
 .intro-card h2 { margin: 0; color: var(--c-text); }
 .intro-card ol { text-align: left; max-width: 560px; font-size: 13px; line-height: 1.9; }
 .intro-card code { background: var(--c-surface-3); padding: 1px 5px; border-radius: 4px; }
+.team-card { background: var(--c-surface); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); padding: 16px; }
 .record-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--c-surface); border-radius: 10px; padding: 10px 14px; }
 .rb-left, .rb-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .rb-left label { font-size: 13px; color: var(--c-text-3); display: flex; gap: 6px; align-items: center; }

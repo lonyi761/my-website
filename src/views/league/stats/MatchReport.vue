@@ -70,7 +70,7 @@
         </div>
       </div>
       <div class="card">
-        <JobCompare :my="record.my_players" :opp="record.opp_players" />
+        <JobCompare :my="record.my_players" :opp="record.opp_players" :my-name="record.my_name" :opp-name="record.opp_name" />
       </div>
     </template>
 
