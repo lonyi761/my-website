@@ -78,8 +78,6 @@
               <button v-if="saveState === 'error'" class="btn-secondary-sm margin-l" @click="saveSharedBoard({ manual: true })">重試</button>
             </template>
             <button v-if="canEditBoard && matrixTeams.length < 5" class="btn-primary-sm margin-l" @click="addTeam">+ 添加團隊</button>
-            <button class="btn-secondary-sm margin-l" :disabled="!canEditBoard" @click="openBatchEditModal">批量編輯</button>
-
             <!-- 顯示副職開關 -->
             <div class="inline-switch-group margin-l">
               <span class="switch-label-text">顯示副職</span>
@@ -106,6 +104,12 @@
             >
               <i class="mdi mdi-checkbox-multiple-marked-outline"></i> {{ selectMode ? '結束勾選' : '勾選模式' }}
             </button>
+            <button
+              class="btn-secondary-sm margin-l"
+              :disabled="!canEditBoard"
+              :title="batchEditScopeIds ? '只編輯勾選的 ' + batchEditScopeIds.length + ' 位成員' : '編輯全部已排入的成員'"
+              @click="openBatchEditModal"
+            >批量編輯<template v-if="batchEditScopeIds">（已勾選 {{ batchEditScopeIds.length }}）</template></button>
 
             <button v-if="canEditBoard" class="btn-link text-red margin-l font-bold" @click="confirmClearRoster">清空陣容</button>
 
@@ -2689,6 +2693,12 @@ const showBulkAssignModal = ref(false)
 const bulkForm = ref({ roles: [], clearRoles: false, jueji: '', qunxia: [], zhuangbei: [] })
 
 const selectedSlots = computed(() => selectedSlotIds.value.map(findSlotById).filter(Boolean))
+// 批量編輯的範圍：勾選模式中有勾到有人的席位 → 只編輯那些；否則 null（全部）
+const batchEditScopeIds = computed(() => {
+  if (!selectMode.value) return null
+  const ids = selectedSlots.value.filter(s => s.assignedMember).map(s => s.id)
+  return ids.length ? ids : null
+})
 const selectedSlotStats = computed(() => {
   const filled = selectedSlots.value.filter(s => s.assignedMember).length
   return { filled, empty: selectedSlots.value.length - filled }
@@ -2922,7 +2932,8 @@ const openBatchEditModal = () => {
         if (team && Array.isArray(team.squads)) {
           team.squads.forEach(squad => {
             if (squad && Array.isArray(squad.slots)) {
-              const assignedSlots = squad.slots.filter(s => s && s.assignedMember)
+              const scope = batchEditScopeIds.value
+              const assignedSlots = squad.slots.filter(s => s && s.assignedMember && (!scope || scope.includes(s.id)))
               if (assignedSlots.length > 0) {
                 groups.push({
                   title: `${team.name || ''}--${squad.name || ''}`,
@@ -2944,7 +2955,10 @@ const openBatchEditModal = () => {
       })
     }
     batchMemberGroups.value = groups
-    selectedBatchMembers.value = []
+    // 從勾選模式進來時，預先勾好這些成員，可直接按「配置職能」等
+    selectedBatchMembers.value = batchEditScopeIds.value
+      ? groups.flatMap(g => g.members.map(m => m.slotId))
+      : []
     activeBatchDropdown.value = null
     showBatchEditModal.value = true
     showOtherOpsDropdown.value = false
