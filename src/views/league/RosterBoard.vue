@@ -312,7 +312,7 @@
             </div>
 
             <div class="export-control-section margin-b">
-              <div class="export-section-title">候補席位</div>
+              <div class="export-section-title">候補／請假</div>
               <div class="control-switch-item">
                 <span>顯示候補名單 ({{ benchSeats.substitutes.length }})</span>
                 <label class="switch-sm">
@@ -320,7 +320,14 @@
                   <span class="slider-sm"></span>
                 </label>
               </div>
-              <p class="sidebar-card-desc">不出席名單不會出現在導出圖片中。</p>
+              <div class="control-switch-item">
+                <span>顯示請假／不出席 ({{ benchSeats.absentees.length }})</span>
+                <label class="switch-sm">
+                  <input type="checkbox" v-model="exportAbsenteesVisible" :disabled="benchSeats.absentees.length === 0" />
+                  <span class="slider-sm"></span>
+                </label>
+              </div>
+              <p class="sidebar-card-desc">請假／不出席預設不顯示，打開後會列在圖片最下方。</p>
             </div>
 
             <div class="export-actions-bottom margin-t">
@@ -358,6 +365,16 @@
                 v-if="exportSubstitutesVisible && benchSeats.substitutes.length > 0"
                 exportMode
                 :substitutes="benchSeats.substitutes"
+                :availableSchools="availableSchools"
+                :schoolColorMap="schoolColorMap"
+                :showSecondarySchool="showSecondarySchool"
+                :canEdit="false"
+              />
+              <RosterBenchZone :showGodlyStar="showGodlyStar"
+                v-if="exportAbsenteesVisible && benchSeats.absentees.length > 0"
+                exportMode
+                exportZone="absentees"
+                :absentees="benchSeats.absentees"
                 :availableSchools="availableSchools"
                 :schoolColorMap="schoolColorMap"
                 :showSecondarySchool="showSecondarySchool"
@@ -1425,6 +1442,7 @@ const exportHeaderTitleVisible = ref(true)
 const exportHeaderNoteVisible = ref(true)
 const exportVisibleTeamIds = ref([])
 const exportSubstitutesVisible = ref(true)
+const exportAbsenteesVisible = ref(false)
 // 導出圖片配色：預設跟目前網站主題相同，可在預覽側欄切換；預覽畫面會跟著變
 const exportTheme = ref('light')
 const EXPORT_THEMES = [
@@ -2141,6 +2159,7 @@ const openExportPreviewModal = () => {
   exportHeaderTitleVisible.value = true
   exportHeaderNoteVisible.value = true
   exportSubstitutesVisible.value = benchSeats.value.substitutes.length > 0
+  exportAbsenteesVisible.value = false
   exportTheme.value = theme.value
   showExportModal.value = true
 }

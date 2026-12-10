@@ -1,14 +1,14 @@
 <template>
-  <!-- 導出模式：僅顯示候補名單，不顯示不出席 -->
-  <div v-if="exportMode" class="bench-export-card">
+  <!-- 導出模式：顯示一份名單（預設候補；exportZone="absentees" 時顯示不出席／請假） -->
+  <div v-if="exportMode" :class="['bench-export-card', exportZone]">
     <div class="bench-export-head">
-      <i class="mdi mdi-account-clock-outline"></i>
-      <span>候補名單</span>
-      <span class="bench-count">({{ substitutes.length }})</span>
+      <i :class="['mdi', exportZone === 'absentees' ? 'mdi-account-cancel-outline' : 'mdi-account-clock-outline']"></i>
+      <span>{{ exportZone === 'absentees' ? '請假／不出席' : '候補名單' }}</span>
+      <span class="bench-count">({{ exportList.length }})</span>
     </div>
     <div class="bench-chip-list">
       <div
-        v-for="m in substitutes"
+        v-for="m in exportList"
         :key="m.id"
         class="bench-member-chip"
         :style="getChipStyle(m)"
@@ -75,6 +75,8 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+
 const props = defineProps({
   substitutes: { type: Array, default: () => [] },
   absentees: { type: Array, default: () => [] },
@@ -83,14 +85,18 @@ const props = defineProps({
   showSecondarySchool: Boolean,
   showGodlyStar: Boolean,
   canEdit: { type: Boolean, default: true },
-  exportMode: Boolean
+  exportMode: Boolean,
+  // 導出模式要顯示哪一區：substitutes（候補）或 absentees（不出席／請假）
+  exportZone: { type: String, default: 'substitutes' }
 })
+
+const exportList = computed(() => (props.exportZone === 'absentees' ? props.absentees : props.substitutes) || [])
 
 defineEmits(['drag-start-bench', 'drop-bench', 'remove-bench'])
 
 const zoneDefs = [
   { key: 'substitutes', title: '候補', icon: 'mdi-account-clock-outline', hint: '不計入上陣統計，導出時可選擇顯示' },
-  { key: 'absentees', title: '不出席', icon: 'mdi-account-cancel-outline', hint: '不計入上陣統計，導出時不顯示' }
+  { key: 'absentees', title: '不出席', icon: 'mdi-account-cancel-outline', hint: '不計入上陣統計，導出時可選擇顯示' }
 ]
 
 const getZoneList = (key) => (key === 'absentees' ? props.absentees : props.substitutes) || []
@@ -144,4 +150,5 @@ const getChipStyle = (member) => {
 .bench-export-card .bench-member-chip { cursor: default; padding-right: 8px; }
 .bench-export-head { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: bold; color: var(--c-text); }
 .bench-export-head .mdi { color: #f59e0b; font-size: 16px; }
+.bench-export-card.absentees .bench-export-head .mdi { color: #94a3b8; }
 </style>
