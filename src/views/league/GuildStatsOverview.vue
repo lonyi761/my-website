@@ -194,7 +194,7 @@ const load = async () => {
     leagueIds.length
       ? supabase.from('guild_rosters').select('id, title, type, start_time, results, matrix_teams').in('id', leagueIds)
       : Promise.resolve({ data: [] }),
-    supabase.from('guild_members').select('id, name, former_names, guild_id, current_school, schools')
+    supabase.from('guild_members').select('id, name, former_names, guild_id, current_school, schools, status')
   ])
   leaguesById.value = new Map((leagueRes.data || []).map(l => [l.id, l]))
   members.value = memberRes.data || []

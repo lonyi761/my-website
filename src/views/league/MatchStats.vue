@@ -488,7 +488,7 @@ const fetchStats = async () => {
 }
 
 // 成員（所有看得到的幫會，供跨幫對應）與本聯賽排表
-const MEMBER_COLUMNS = 'id, name, former_names, guild_id, current_school, schools'
+const MEMBER_COLUMNS = 'id, name, former_names, guild_id, current_school, schools, status'
 const fetchContext = async () => {
   const [membersRes, guildsRes, rosterRes] = await Promise.all([
     supabase.from('guild_members').select(MEMBER_COLUMNS),
@@ -575,7 +575,10 @@ const onLinkChoice = async (player, event) => {
   event.target.value = ''
   if (!value || isLinking.value) return
   if (value === NEW_MEMBER) return createMemberFromPlayer(player)
-  if (value === NOT_MEMBER) return setLink(player.name, value)
+  if (value === NOT_MEMBER) {
+    await addExternalMembers([player])
+    return setLink(player.name, value)
+  }
 
   const member = memberById.value.get(value)
   const job = player.job
@@ -680,14 +683,51 @@ const createSelectedMembers = async () => {
   notify(`已新增 ${toAdd.length} 位成員到${guildName(guildId)}${skipped ? `，略過 ${skipped} 位同名玩家` : ''}。`, 'success')
 }
 
+// 標記為外援的玩家，同時以「外援」身分加進本聯賽幫會的成員名單，之後排表可以直接選用；
+// 幫會內已有同名成員的略過。外援不計入本幫出勤與統計。
+const addExternalMembers = async (players) => {
+  const guildId = props.leagueItem.guild_id
+  const used = new Set(members.value.filter(m => m.guild_id === guildId).map(m => normalizeName(m.name)))
+  const toAdd = players.filter(p => {
+    const key = normalizeName(p.name)
+    if (!key || used.has(key)) return false
+    used.add(key)
+    return true
+  })
+  if (!toAdd.length) return 0
+  const { data: { session } } = await supabase.auth.getSession()
+  const payloads = toAdd.map(player => {
+    const school = SCHOOL_NAMES.includes(player.job) ? player.job : ''
+    return {
+      guild_id: guildId,
+      name: player.name,
+      former_names: [],
+      schools: school ? [school] : [],
+      current_school: school,
+      status: '外援',
+      notes: '由戰績 CSV 標記為外援',
+      created_by: session ? session.user.id : null
+    }
+  })
+  const error = getWriteError(await supabase.from('guild_members').insert(payloads).select('id'))
+  if (error) {
+    notify('已標記為外援，但加入成員名單失敗：' + error, 'warning')
+    return 0
+  }
+  const { data } = await supabase.from('guild_members').select(MEMBER_COLUMNS)
+  if (data) members.value = data
+  return toAdd.length
+}
+
 // 勾選的玩家一次標記為外援（之後在「取消對應」可個別復原）
 const markSelectedExternal = async () => {
   const names = selectedUnlinked.value.map(p => p.name)
   if (!names.length || isLinking.value) return
   isLinking.value = true
+  const added = await addExternalMembers(selectedUnlinked.value)
   const ok = await saveLinks(Object.fromEntries(names.map(n => [n, NOT_MEMBER])))
   isLinking.value = false
-  if (ok) notify(`已將 ${names.length} 位玩家標記為外援。`, 'success')
+  if (ok) notify(`已將 ${names.length} 位玩家標記為外援${added ? `，並加入${guildName(props.leagueItem.guild_id)}成員名單（身分：外援）` : ''}。`, 'success')
 }
 
 // ---- 分享連結（沿用快速分析的 shared_reports，任何人不用登入即可查看） ----

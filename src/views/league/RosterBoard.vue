@@ -50,6 +50,7 @@
         @open-add-member="openAddMemberModal"
         @open-edit-member="openFullMemberEditModal"
         @drag-start-member="onDragStartPendingMember"
+        @delete-external="confirmDeleteExternal"
       />
 
       <!-- 右側內容區 -->
@@ -1135,6 +1136,12 @@
         </div>
 
         <div class="modal-footer space-between">
+          <button
+            v-if="canEditCurrentGuild && editingMemberRef?.status === '外援'"
+            class="btn-secondary text-red margin-r-auto"
+            title="外援不是本幫成員，可直接從名單刪除"
+            @click="confirmDeleteExternal(editingMemberRef)"
+          >刪除外援</button>
           <button class="btn-primary" @click="saveFullMemberEdit">提交</button>
           <button class="btn-secondary" @click="showMemberEditModal = false">取消</button>
         </div>
@@ -2863,6 +2870,29 @@ const toggleRolePrefInMemberEdit = (rName) => {
   const idx = memberEditForm.value.rolePrefList.indexOf(rName)
   if (idx > -1) memberEditForm.value.rolePrefList.splice(idx, 1)
   else memberEditForm.value.rolePrefList.push(rName)
+}
+
+// 外援：從幫會成員名單刪除，並移出本場排表與候補／不出席
+const confirmDeleteExternal = (member) => {
+  if (!canEditCurrentGuild.value || !member?.id || member.status !== '外援') return
+  triggerConfirmModal(
+    '刪除外援',
+    `要把外援「${member.name}」從${leagueInfo.value.guild || '本幫會'}的成員名單刪除嗎？本場排表中的他也會一併移除。以前場次的戰績不受影響。`,
+    async () => {
+      const error = getWriteError(await supabase.from('guild_members').delete().eq('id', member.id).select('id'))
+      if (error) return notify('刪除外援失敗：' + error)
+      matrixTeams.value.forEach(team => (team.squads || []).forEach(squad => (squad.slots || []).forEach(slot => {
+        if (slot.assignedMember?.id === member.id) slot.assignedMember = null
+      })))
+      ;['substitutes', 'absentees'].forEach(zone => {
+        const list = benchSeats.value[zone]
+        if (Array.isArray(list)) benchSeats.value[zone] = list.filter(m => m?.id !== member.id)
+      })
+      showMemberEditModal.value = false
+      await fetchGuildMembersFromDB()
+      notify(`已刪除外援「${member.name}」。`)
+    }
+  )
 }
 
 const saveFullMemberEdit = async () => {
