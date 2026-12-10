@@ -3,8 +3,8 @@
     <div class="jc-head">
       <h3 class="jc-title"><i class="mdi mdi-account-group"></i> 職業對比 <small>每格為「<span class="my">我方</span> ｜ <span class="opp">對方</span>」的{{ mode === 'avg' ? '每人平均' : '職業合計' }}，較好的一方加粗</small></h3>
       <div class="seg">
-        <button :class="{ active: mode === 'avg' }" title="該職業的合計 ÷ 人數" @click="mode = 'avg'">職業平均</button>
         <button :class="{ active: mode === 'total' }" title="該職業所有人加總" @click="mode = 'total'">職業合計</button>
+        <button :class="{ active: mode === 'avg' }" title="該職業的合計 ÷ 人數" @click="mode = 'avg'">職業平均</button>
       </div>
     </div>
 
@@ -90,14 +90,14 @@ const props = defineProps({
 })
 
 const COLUMNS = [
-  { key: 'kills', label: '擊敗', dec: true }, { key: 'qq', label: '清泉', dec: true }, { key: 'assists', label: '助攻', dec: true },
+  { key: 'kills', label: '擊敗', dec: true }, { key: 'qq', label: '清泉(殺)', dec: true }, { key: 'assists', label: '助攻', dec: true },
   { key: 'pvp', label: '玩家傷害' }, { key: 'bld', label: '建築傷害' },
   { key: 'heal', label: '治療' }, { key: 'tank', label: '承傷' },
   { key: 'heavy', label: '重傷', dec: true, lowerIsBetter: true }
 ]
 
-// avg：每人平均；total：職業合計
-const mode = ref('avg')
+// total：職業合計（預設，優先看）；avg：每人平均
+const mode = ref('total')
 // 選取要比較的職業；空陣列＝全部
 const picked = ref([])
 const bothOnly = ref(false)

@@ -39,8 +39,8 @@
     <div v-if="sectionKey === 'jobs'" class="table-scroll">
       <div class="job-mode">
         <div class="seg">
-          <button :class="{ active: jobMode === 'avg' }" @click="jobMode = 'avg'">職業平均</button>
           <button :class="{ active: jobMode === 'total' }" @click="jobMode = 'total'">職業合計</button>
+          <button :class="{ active: jobMode === 'avg' }" @click="jobMode = 'avg'">職業平均</button>
         </div>
         <span class="job-mode-hint">{{ jobMode === 'avg' ? '每格＝該職業的合計 ÷ 人數' : '每格＝該職業所有人加總，下方 % 為佔本方的比例' }}</span>
       </div>
@@ -141,7 +141,7 @@ const props = defineProps({
 })
 
 const JOB_COLUMNS = [
-  { key: 'kills', label: '擊敗', fmt: 'dec' }, { key: 'qq', label: '清泉', fmt: 'dec' }, { key: 'pvp', label: '玩傷', fmt: 'stat' },
+  { key: 'kills', label: '擊敗', fmt: 'dec' }, { key: 'qq', label: '清泉(殺)', fmt: 'dec' }, { key: 'pvp', label: '玩傷', fmt: 'stat' },
   { key: 'bld', label: '塔傷', fmt: 'stat' }, { key: 'heal', label: '治療', fmt: 'stat' },
   { key: 'tank', label: '承傷', fmt: 'stat' }, { key: 'heavy', label: '重傷', fmt: 'dec' }
 ]
@@ -190,7 +190,7 @@ const rows = computed(() => {
 })
 
 // 職業頁：可切換每人平均／合計；依團隊篩選時只算該團隊
-const jobMode = ref('avg')
+const jobMode = ref('total')
 const jobPlayers = computed(() => props.players.filter(p => !teamFilter.value || (props.teamOf?.(p.name) || '未排表') === teamFilter.value))
 const jobRows = computed(() => jobSummary(jobPlayers.value)
   .sort((a, b) => (SCHOOLS.findIndex(s => s.name === a.job) + 1 || 99) - (SCHOOLS.findIndex(s => s.name === b.job) + 1 || 99)))

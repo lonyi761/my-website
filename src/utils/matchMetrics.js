@@ -41,14 +41,14 @@ export const withDerived = (players) => {
 // bar：在儲存格畫比例條；lowerIsBetter：排序與條狀圖以少為佳
 export const REPORT_SECTIONS = [
   { key: 'overview', label: '總覽', icon: 'mdi-view-list', sort: 'pvp', columns: [
-    { key: 'kills', label: '擊敗', fmt: 'int', bar: true }, { key: 'qq', label: '清泉', fmt: 'int', hint: '把對手打出清泉的次數（遊戲 12 月改版後才有）' }, { key: 'assists', label: '助攻', fmt: 'int' },
+    { key: 'kills', label: '擊敗', fmt: 'int', bar: true }, { key: 'qq', label: '清泉(殺)', fmt: 'int', hint: '把對手打出清泉的次數（擊敗/清泉 的後半；和「復活/清泉」不同）' }, { key: 'assists', label: '助攻', fmt: 'int' },
     { key: 'pvp', label: '玩家傷害', fmt: 'stat', bar: true }, { key: 'bld', label: '建築傷害', fmt: 'stat', bar: true },
     { key: 'heal', label: '治療', fmt: 'stat', bar: true }, { key: 'tank', label: '承傷', fmt: 'stat', bar: true },
     { key: 'heavy', label: '重傷', fmt: 'int', lowerIsBetter: true }, { key: 'feather', label: '復活/清泉', fmt: 'int' },
     { key: 'bone', label: '焚骨', fmt: 'int' }, { key: 'res', label: '資源', fmt: 'stat' }
   ] },
   { key: 'kill', label: '擊殺', icon: 'mdi-sword-cross', sort: 'kills', columns: [
-    { key: 'kills', label: '擊敗', fmt: 'int', bar: true }, { key: 'qq', label: '清泉', fmt: 'int', bar: true, hint: '把對手打出清泉的次數' }, { key: 'assists', label: '助攻', fmt: 'int', bar: true },
+    { key: 'kills', label: '擊敗', fmt: 'int', bar: true }, { key: 'qq', label: '清泉(殺)', fmt: 'int', bar: true, hint: '把對手打出清泉的次數（擊敗/清泉 的後半；和「復活/清泉」不同）' }, { key: 'assists', label: '助攻', fmt: 'int', bar: true },
     { key: 'ka', label: 'K+A', fmt: 'int', bar: true }, { key: 'kaShare', label: '參戰率', fmt: 'pct', hint: '（擊敗＋清泉＋助攻）÷ 本方總擊敗＋清泉' },
     { key: 'killEff', label: '每擊敗傷害', fmt: 'stat', hint: '玩家傷害 ÷（擊敗＋清泉）；越低代表越有效率', lowerIsBetter: true }
   ] },
@@ -82,7 +82,7 @@ export const REPORT_SECTIONS = [
 // 稱號：全場或單方各項第一；lowerIsBetter 的項目取最少者（且需有出賽數據）
 export const TITLES = [
   { key: 'kills', title: '擊殺王', icon: 'mdi-sword-cross' },
-  { key: 'qq', title: '清泉王', icon: 'mdi-water' },
+  { key: 'qq', title: '清泉(殺)王', icon: 'mdi-water' },
   { key: 'assists', title: '助攻王', icon: 'mdi-handshake' },
   { key: 'pvp', title: '輸出王', icon: 'mdi-fire' },
   { key: 'bld', title: '拆塔王', icon: 'mdi-castle' },
