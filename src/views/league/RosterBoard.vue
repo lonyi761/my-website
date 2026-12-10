@@ -470,7 +470,7 @@
                         </div>
                         <div v-if="activeBatchDropdown === ('role_' + m.slotId)" class="skill-dropdown-panel" @click.stop>
                           <div 
-                            v-for="r in personalRoleOptions" 
+                            v-for="r in pickRoles(personalRoleOptions, m.rolesList)" 
                             :key="r" 
                             :class="['dropdown-item', { selected: isBatchRowRoleSelected(m, r) }]"
                             @click.stop="toggleBatchRowRole(m, r)"
@@ -478,6 +478,7 @@
                             <span>{{ r }}</span>
                             <i v-if="isBatchRowRoleSelected(m, r)" class="mdi mdi-check check-icon"></i>
                           </div>
+                          <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                         </div>
                       </div>
                     </td>
@@ -559,13 +560,14 @@
           <p class="sub-hint-text margin-b">將為選中的 {{ selectedBatchMembers.length }} 名成員統一設定職能 (可多選)：</p>
           <div class="role-pills-grid">
             <button 
-              v-for="r in personalRoleOptions" 
+              v-for="r in pickRoles(personalRoleOptions, tempBatchRolePills)" 
               :key="r"
               :class="['role-pill-btn', { active: tempBatchRolePills.includes(r) }]"
               @click="toggleTempBatchRolePill(r)"
             >
               {{ r }}
             </button>
+            <HiddenRolesToggle :options="personalRoleOptions" />
           </div>
         </div>
         <div class="modal-footer space-between gap-large margin-t">
@@ -762,7 +764,7 @@
                       <td>
                         <select v-model="sq.zhineng" class="table-select flex-1">
                           <option value="">選擇職能</option>
-                          <option v-for="roleOpt in squadRoleOptions" :key="roleOpt" :value="roleOpt">
+                          <option v-for="roleOpt in pickRoles(squadRoleOptions, sq.zhineng, 'squad')" :key="roleOpt" :value="roleOpt">
                             {{ roleOpt }}
                           </option>
                         </select>
@@ -828,13 +830,14 @@
             <div class="block-title">◆ 聯賽職能</div>
             <div class="role-pills-grid margin-t">
               <button 
-                v-for="r in personalRoleOptions" 
+                v-for="r in pickRoles(personalRoleOptions, tempSlotRoles)" 
                 :key="r"
                 :class="['role-pill-btn', { active: tempSlotRoles.includes(r) }]"
                 @click="canEditBoard && toggleTempSlotRole(r)"
               >
                 {{ r }}
               </button>
+              <HiddenRolesToggle v-if="canEditBoard" :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -947,13 +950,14 @@
             <div class="block-title">推薦職能</div>
             <div class="role-tag-grid">
               <button 
-                v-for="rName in personalRoleOptions" 
+                v-for="rName in pickRoles(personalRoleOptions, tempConfigRoles)" 
                 :key="rName"
                 :class="['role-tag-btn', { active: tempConfigRoles.includes(rName) }]"
                 @click="toggleConfigRole(rName)"
               >
                 {{ rName }}
               </button>
+              <HiddenRolesToggle :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -1114,7 +1118,7 @@
                 </div>
                 <div v-if="showRoleDropdownInMemberEdit" class="custom-select-dropdown">
                   <div 
-                    v-for="r in personalRoleOptions" 
+                    v-for="r in pickRoles(personalRoleOptions, memberEditForm.rolePrefList)" 
                     :key="r" 
                     :class="['dropdown-item', { selected: memberEditForm.rolePrefList.includes(r) }]"
                     @click="toggleRolePrefInMemberEdit(r)"
@@ -1122,6 +1126,7 @@
                     <span>{{ r }}</span>
                     <i v-if="memberEditForm.rolePrefList.includes(r)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -1219,7 +1224,7 @@
                 </div>
                 <div v-if="showRoleDropdownInNewMember" class="custom-select-dropdown">
                   <div 
-                    v-for="r in personalRoleOptions" 
+                    v-for="r in pickRoles(personalRoleOptions, newMemberForm.rolePrefList)" 
                     :key="r" 
                     :class="['dropdown-item', { selected: newMemberForm.rolePrefList.includes(r) }]"
                     @click="toggleRolePrefInNewMember(r)"
@@ -1227,6 +1232,7 @@
                     <span>{{ r }}</span>
                     <i v-if="newMemberForm.rolePrefList.includes(r)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -1288,12 +1294,13 @@
             </div>
             <div class="role-pills-grid margin-t">
               <button
-                v-for="r in personalRoleOptions"
+                v-for="r in pickRoles(personalRoleOptions, bulkForm.roles)"
                 :key="r"
                 :disabled="bulkForm.clearRoles"
                 :class="['role-pill-btn', { active: bulkForm.roles.includes(r) }]"
                 @click="toggleBulkListItem('roles', r)"
               >{{ r }}</button>
+              <HiddenRolesToggle :options="personalRoleOptions" />
             </div>
           </div>
 
@@ -1362,6 +1369,8 @@
 </template>
 
 <script setup>
+import HiddenRolesToggle from '../../components/HiddenRolesToggle.vue'
+import { pickRoles } from '../../utils/hiddenRoles'
 import { ref, computed, onMounted, onBeforeUnmount, watch, inject, toRaw } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { flattenBoard, diffMaps, applyPatch, fullPatch, memberIdsInPatch, materializeBoard, reconcileBoard, dedupeBoardIds } from './rosterSync'
@@ -1373,6 +1382,7 @@ import RosterTableView from './components/RosterTableView.vue'
 import RosterBenchZone from './components/RosterBenchZone.vue'
 import { createEmptyBench, splitBenchFromTeams, mergeBenchIntoTeams } from './rosterBench'
 import { notify } from '../../utils/notify'
+import { enabledRoleNames, enabledSkillNames } from '../../utils/prepOptions'
 import { theme } from '../../utils/theme'
 import { canEditGuild } from '../../utils/permissions'
 import { uniqueList } from '../../utils/uniqueList'
@@ -2008,11 +2018,10 @@ const fetchPrepDataFromDB = async (guildId) => {
     const { data: rData } = await rQuery
 
     if (rData && rData.length > 0) {
-      // 本幫會與共用設定常有同名項目，只保留一個
-      const pList = uniqueList(rData.filter(r => r.type === 'personal' && r.is_enabled !== false).map(r => r.name))
-      const sList = uniqueList(rData.filter(r => r.type === 'squad' && r.is_enabled !== false).map(r => r.name))
-      if (pList.length > 0) personalRoleOptions.value = pList
-      if (sList.length > 0) squadRoleOptions.value = sList
+      // 本幫會與共用設定常有同名項目：以本幫會那份為準（停用／刪除才會生效）
+      // 資料庫有該類資料時就照資料庫（即使全部停用），沒有才用內建預設
+      if (rData.some(r => r.type === 'personal')) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
+      if (rData.some(r => r.type === 'squad')) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
     }
 
     let sQuery = supabase.from('preparation_skills').select('*').order('sort_order', { ascending: true })
@@ -2020,13 +2029,10 @@ const fetchPrepDataFromDB = async (guildId) => {
     const { data: skData } = await sQuery
 
     if (skData && skData.length > 0) {
-      const jList = uniqueList(skData.filter(s => s.category === 'jueji' && s.is_enabled !== false).map(s => s.content || s.name))
-      const qList = uniqueList(skData.filter(s => s.category === 'qunxia' && s.is_enabled !== false).map(s => s.content || s.name))
-      const lList = uniqueList(skData.filter(s => s.category === 'liupai' && s.is_enabled !== false).map(s => s.content || s.name))
-
-      if (jList.length > 0) juejiOptions.value = jList
-      if (qList.length > 0) qunxiaOptions.value = qList
-      if (lList.length > 0) liupaiSkillOptions.value = lList
+      const has = (c) => skData.some(s => s.category === c)
+      if (has('jueji')) juejiOptions.value = enabledSkillNames(skData, 'jueji')
+      if (has('qunxia')) qunxiaOptions.value = enabledSkillNames(skData, 'qunxia')
+      if (has('liupai')) liupaiSkillOptions.value = enabledSkillNames(skData, 'liupai')
     }
     const { data: tplData } = guildId
       ? await supabase.from('lineup_templates').select('id, name, teams').eq('guild_id', guildId).order('updated_at', { ascending: false })
@@ -3280,6 +3286,7 @@ html[data-theme="dark"] .btn-select-mode.active { color: #fff; }
 .select-mode-sub { font-size: 12px; color: var(--c-muted); }
 .btn-primary-sm:disabled { opacity: 0.5; cursor: not-allowed; }
 .margin-r-auto { margin-right: auto; }
+.dropdown-hidden-toggle-row { padding: 6px 10px; }
 .tpl-prompt-icon { color: #3b82f6; }
 .tpl-compare-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: var(--c-surface-2); text-align: left; font-size: 13px; color: var(--c-text); display: flex; flex-direction: column; gap: 4px; }
 .tpl-compare-label { display: inline-block; width: 64px; color: var(--c-muted); font-size: 12px; }

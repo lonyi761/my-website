@@ -362,7 +362,7 @@
 
                 <div v-if="showRoleDropdown" class="custom-select-dropdown">
                   <div 
-                    v-for="roleName in personalRoleOptions" 
+                    v-for="roleName in pickRoles(personalRoleOptions, memberForm.rolePrefList)" 
                     :key="roleName" 
                     :class="['dropdown-option-item', { selected: isRoleSelected(roleName) }]"
                     @click="toggleRolePref(roleName)"
@@ -370,6 +370,7 @@
                     <span>{{ roleName }}</span>
                     <i v-if="isRoleSelected(roleName)" class="mdi mdi-check check-icon"></i>
                   </div>
+                  <div class="dropdown-hidden-toggle-row" style="padding: 6px 10px"><HiddenRolesToggle :options="personalRoleOptions" /></div>
                 </div>
               </div>
             </div>
@@ -595,6 +596,8 @@
 </template>
 
 <script setup>
+import HiddenRolesToggle from '../components/HiddenRolesToggle.vue'
+import { pickRoles } from '../utils/hiddenRoles'
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '../utils/supabase'
 import { getWriteError } from '../utils/writeResult'
@@ -602,6 +605,7 @@ import Navbar from '../components/layout/Navbar.vue'
 import { notify } from '../utils/notify'
 import { isSuperAdmin as isSuperAdminProfile, canEditGuild as canEditGuildFor, viewableGuilds, editableGuilds } from '../utils/permissions'
 import { uniqueList } from '../utils/uniqueList'
+import { enabledRoleNames } from '../utils/prepOptions'
 import { SCHOOLS, SCHOOL_NAMES, getSchoolImg } from '../constants/schools'
 import GuildOnboarding from './members/GuildOnboarding.vue'
 
@@ -637,11 +641,12 @@ const personalRoleOptions = ref([
 
 const fetchPrepRoles = async (guildId) => {
   try {
-    let q = supabase.from('preparation_roles').select('*').eq('type', 'personal').eq('is_enabled', true).order('sort_order', { ascending: true })
+    let q = supabase.from('preparation_roles').select('*').eq('type', 'personal').order('sort_order', { ascending: true })
     if (guildId) q = q.or(`guild_id.eq.${guildId},guild_id.is.null`)
     const { data } = await q
     if (data && data.length > 0) {
-      personalRoleOptions.value = uniqueList(data.map(r => r.name))
+      // 同名時以本幫會那份為準（停用／刪除才會生效）
+      personalRoleOptions.value = enabledRoleNames(data, 'personal')
     }
   } catch (err) {
     console.warn('載入戰備個人職能失敗，維持新版預設:', err)

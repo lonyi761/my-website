@@ -5,6 +5,9 @@
       <p class="sub-notice">
         按個人職能、小隊職能分別維護選項表，互不混用。拖動最左側圖示可保存當前類型內的順序。
       </p>
+      <p class="sub-notice">
+        <i class="mdi mdi-eye-outline"></i> 「我的選單」只影響你自己（記在這台裝置）：關掉後，排表、成員等地方選職能時就不列出這個選項，減少滑動；已經填過的職能照樣顯示。選單最後有「顯示已隱藏」可臨時展開。
+      </p>
     </div>
 
     <div class="toolbar">
@@ -28,6 +31,7 @@
             <th>職能名稱</th>
             <th>描述</th>
             <th width="100">標籤開關</th>
+            <th width="100" title="只影響你自己的選單">我的選單</th>
             <th width="110">操作</th>
           </tr>
         </thead>
@@ -55,12 +59,23 @@
               </label>
             </td>
             <td>
+              <button
+                type="button"
+                :class="['my-menu-btn', { off: isRoleHidden(roleCategory, role.name) }]"
+                :title="isRoleHidden(roleCategory, role.name) ? '目前在你的選單中隱藏，點擊恢復顯示' : '點擊在你的選單中隱藏'"
+                @click="toggleRoleHidden(roleCategory, role.name)"
+              >
+                <i :class="['mdi', isRoleHidden(roleCategory, role.name) ? 'mdi-eye-off-outline' : 'mdi-eye-outline']"></i>
+                {{ isRoleHidden(roleCategory, role.name) ? '隱藏' : '顯示' }}
+              </button>
+            </td>
+            <td>
               <button class="btn-link" @click="openRoleModal(role)">編輯</button>
               <button class="btn-link text-red margin-l" @click="deleteRole(role.id)">刪除</button>
             </td>
           </tr>
           <tr v-if="currentRoleList.length === 0">
-            <td colspan="5" class="empty-cell">暫無職能資料</td>
+            <td colspan="6" class="empty-cell">暫無職能資料</td>
           </tr>
         </tbody>
       </table>
@@ -112,6 +127,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { isRoleHidden, toggleRoleHidden } from '../../utils/hiddenRoles'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
@@ -181,8 +197,12 @@ const loadRolesFromDB = async () => {
   const dbPersonal = (data || []).filter(r => r.type === 'personal')
   const dbSquad = (data || []).filter(r => r.type === 'squad')
 
+  // 只在本幫會完全沒有任何職能時（第一次使用）才寫入預設；
+  // 否則刪光某一類後，預設會在下次載入時又被加回來
+  const firstUse = dbPersonal.length === 0 && dbSquad.length === 0
+
   // 若個人職能無紀錄，自動寫入預設值至 DB
-  if (dbPersonal.length === 0) {
+  if (firstUse) {
     const initPersonal = DEFAULT_PERSONAL_ROLES.map((name, idx) => ({
       guild_id: gId,
       name,
@@ -195,7 +215,7 @@ const loadRolesFromDB = async () => {
   }
 
   // 若小隊職能無紀錄，自動寫入預設值至 DB
-  if (dbSquad.length === 0) {
+  if (firstUse) {
     const initSquad = DEFAULT_SQUAD_ROLES.map((name, idx) => ({
       guild_id: gId,
       name,
@@ -231,7 +251,8 @@ const loadRolesFromDB = async () => {
       sortOrder: r.sort_order
     }))
   } else {
-    initDefaultState()
+    personalRoleList.value = []
+    squadRoleList.value = []
   }
 }
 
@@ -358,6 +379,9 @@ const deleteRole = (id) => {
           notify('刪除失敗：' + error)
           return
         }
+        // 預設職能另有一份跨幫會共用的同名資料，不一起刪的話排表等選單仍會出現
+        await supabase.from('preparation_roles').delete()
+          .is('guild_id', null).eq('type', roleCategory.value).eq('name', targetName)
       }
       await loadRolesFromDB()
     }
@@ -368,6 +392,8 @@ onMounted(loadRolesFromDB)
 </script>
 
 <style scoped>
+.my-menu-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--c-surface); border: 1px solid var(--c-border-strong); color: var(--c-text-2); padding: 3px 10px; border-radius: 999px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.my-menu-btn.off { color: var(--c-muted); border-style: dashed; opacity: 0.75; }
 .prep-header h2 { margin: 0 0 8px 0; font-size: 16px; }
 .sub-notice { font-size: 12px; color: var(--c-muted); line-height: 1.5; margin: 0 0 20px 0; background: var(--c-surface-2); padding: 10px 14px; border-radius: 6px; border-left: 3px solid #3b82f6; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
