@@ -423,6 +423,10 @@ onMounted(loadSkillsFromDB)
 .margin-t { margin-top: 10px; }
 
 .table-container { overflow-x: auto; }
+@media (max-width: 760px) {
+  .data-table th { white-space: nowrap; }
+  .data-table td { min-width: 3em; }
+}
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
 .data-table th, .data-table td { padding: 10px 12px; border-bottom: 1px solid var(--c-border-soft); }
 .data-table th { background: var(--c-surface-2); color: var(--c-muted); font-weight: 600; }
