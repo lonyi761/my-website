@@ -114,4 +114,18 @@ onMounted(loadPage)
 
 .content-area { flex: 1; background: var(--c-surface); border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
 .empty-guild-hint { color: var(--c-faint); font-size: 13px; padding: 40px 0; text-align: center; }
+
+.content-area { min-width: 0; }
+/* 手機／窄螢幕：左側選單改成上方的橫向分頁 */
+@media (max-width: 760px) {
+  .prep-main { flex-direction: column; margin: 12px auto; padding: 0 10px; gap: 12px; }
+  .prep-sidebar { width: auto; display: flex; flex-direction: column; gap: 6px; }
+  .guild-switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 2px 8px; margin-bottom: 0; }
+  .guild-switch-label { margin: 0; }
+  .guild-switch-select { width: auto; flex: 1; }
+  .guild-readonly-tag { margin-top: 0; }
+  .sidebar-menu { display: flex; gap: 4px; overflow-x: auto; }
+  .sidebar-menu li { flex-shrink: 0; white-space: nowrap; padding: 8px 12px; margin-bottom: 0; }
+  .content-area { padding: 12px; }
+}
 </style>

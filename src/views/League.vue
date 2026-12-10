@@ -821,4 +821,14 @@ onMounted(fetchLeaguesFromDB)
 .margin-t { margin-top: 16px; }
 .margin-v { margin: 12px 0; }
 .req { color: #ef4444; }
+
+/* 手機／窄螢幕：表格左右捲動、不擠成直排；篩選與按鈕自動換行 */
+@media (max-width: 760px) {
+  .league-main { margin: 12px auto; padding: 0 10px; }
+  .league-header-bar { flex-wrap: wrap; gap: 8px; }
+  .header-right-tools { flex-wrap: wrap; }
+  .filter-input-sm, .filter-select-sm { flex: 1 1 130px; min-width: 0; }
+  .data-table th, .data-table td { white-space: nowrap; }
+  .small-card, .medium-card { width: auto; max-width: calc(100vw - 24px); box-sizing: border-box; }
+}
 </style>
