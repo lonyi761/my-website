@@ -16,7 +16,7 @@ const COLUMN_ALIASES = {
   heal: ['治療值', '治疗值', '治療', '治疗'],
   tank: ['承受傷害', '承受伤害', '承傷', '承伤'],
   heavy: ['重傷', '重伤'],
-  feather: ['化羽', '復活', '复活'],
+  feather: ['化羽', '復活', '复活'], // 舊版「化羽/清泉」、新版「復活/清泉」
   bone: ['焚骨', '青燈焚骨', '青灯焚骨']
 }
 const normHeader = (h) => String(h || '').split('/')[0].replace(/\s+/g, '')
@@ -38,13 +38,15 @@ const splitSlash = (v) => {
 // 數值欄位，順序即頁面顯示順序
 export const STAT_FIELDS = [
   { key: 'kills', label: '擊敗' },
+  // 2026-12 改版後的「擊敗/清泉」：把對手打出清泉的次數，原本算在擊敗裡，現在分開記
+  { key: 'qq', label: '清泉' },
   { key: 'assists', label: '助攻' },
   { key: 'pvp', label: '對玩家傷害' },
   { key: 'bld', label: '對建築傷害' },
   { key: 'heal', label: '治療值' },
   { key: 'tank', label: '承受傷害' },
   { key: 'heavy', label: '重傷', lowerIsBetter: true },
-  { key: 'feather', label: '化羽/清泉' },
+  { key: 'feather', label: '復活/清泉' },
   { key: 'bone', label: '焚骨' },
   { key: 'res', label: '資源' }
 ]
@@ -96,9 +98,9 @@ const parseBlock = (lines) => {
       const cell = cells[i] ?? ''
       if (key === 'name' || key === 'job') { p[key] = cell; return }
       if (key === 'kills') {
-        // 新版「擊敗/清泉」：25/1 = 擊敗 25 次＋清泉 1 次 → 擊敗計為合計 26，清泉另外記在 qq
+        // 新版「擊敗/清泉」：25/1 = 擊敗 25 次、把對手打出清泉 1 次（和遊戲內一樣分開記）
         const parts = splitSlash(cell)
-        if (parts) { p.kills = parts[0] + parts[1]; p.qq = parts[1] } else p.kills = parseNum(cell)
+        if (parts) { p.kills = parts[0]; p.qq = parts[1] } else p.kills = parseNum(cell)
         return
       }
       if (key) { p[key] = parseNum(cell); return }
