@@ -31,6 +31,25 @@ router.beforeEach(async (to) => {
   return to.fullPath === '/members' ? { path: '/login' } : { path: '/login', query: { redirect: to.fullPath } }
 })
 
+// 網站更新後，還開著的舊頁面會去抓舊版的頁面檔案而失敗（畫面變成一片空白）。
+// 遇到這種情況自動重新整理一次換成新版；1 分鐘內不重複，避免真的斷線時一直重整。
+const RELOAD_KEY = 'chunk-reload-at'
+const reloadForNewVersion = (targetPath) => {
+  const last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0
+  if (Date.now() - last < 60000) return false
+  sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+  if (targetPath) window.location.assign(targetPath)
+  else window.location.reload()
+  return true
+}
+const isChunkLoadError = (err) => /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(err?.message || '')
+router.onError((err, to) => {
+  if (isChunkLoadError(err)) reloadForNewVersion(to?.fullPath)
+})
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForNewVersion()) event.preventDefault()
+})
+
 // 只接受站內路徑，避免 ?redirect= 被帶到其他網站
 export const safeRedirect = (value) => (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/login') ? value : '/members')
 
