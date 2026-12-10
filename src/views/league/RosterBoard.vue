@@ -7,10 +7,31 @@
         <span class="league-title-tag">{{ leagueInfo.title }}</span>
         <span class="league-type-tag">{{ leagueInfo.type }}</span>
         <span class="league-time-text">{{ leagueInfo.startTime }}</span>
-        <span v-if="!canEditCurrentGuild" class="readonly-badge margin-l">唯讀模式</span>
+        <span v-if="incognito" class="incognito-badge margin-l"><i class="mdi mdi-incognito"></i> 無痕草稿</span>
+        <span v-else-if="!canEditCurrentGuild" class="readonly-badge margin-l">唯讀模式</span>
       </div>
 
       <div class="header-right-actions">
+        <!-- 即時多人編輯：誰在這張排表 -->
+        <div v-if="collabStatus !== 'idle'" class="collab-strip" :title="collabStripTitle">
+          <span :class="['collab-dot', collabStatus]"></span>
+          <span class="collab-status-text">{{ collabStatusText }}</span>
+          <div class="collab-peers">
+            <span
+              v-for="p in visiblePeers"
+              :key="p.uid"
+              :class="['collab-chip', { self: p.self, editing: p.editing, incognito: p.incognito, viewer: !p.canEdit }]"
+              :title="peerTitle(p)"
+            >
+              <span class="collab-avatar" :style="{ backgroundColor: peerColor(p.uid) }">{{ (p.name || '?').slice(0, 1) }}</span>
+              <span class="collab-name">{{ p.name }}<template v-if="p.self">（你）</template></span>
+              <span v-if="p.editing" class="collab-tag editing"><i class="mdi mdi-pencil"></i> 編輯中</span>
+              <i v-else-if="p.incognito" class="mdi mdi-incognito collab-icon" title="無痕修改中（個人草稿）"></i>
+              <i v-else-if="!p.canEdit" class="mdi mdi-eye-outline collab-icon" title="僅查看"></i>
+            </span>
+            <span v-if="hiddenPeerCount > 0" class="collab-more" :title="peers.slice(MAX_VISIBLE_PEERS).map(p => p.name).join('、')">+{{ hiddenPeerCount }}</span>
+          </div>
+        </div>
         <!-- 點擊觸發導出預覽 Modal -->
         <button class="btn-export" @click="openExportPreviewModal">導出圖片 <i class="mdi mdi-chevron-down"></i></button>
       </div>
@@ -24,7 +45,8 @@
         :allMembers="allMembers"
         :availableSchools="availableSchools"
         :showSecondarySchool="showSecondarySchool"
-        :canEdit="canEditCurrentGuild"
+        :canEdit="canEditBoard"
+        :canAddMember="canEditCurrentGuild"
         @open-add-member="openAddMemberModal"
         @open-edit-member="openFullMemberEditModal"
         @drag-start-member="onDragStartPendingMember"
@@ -32,15 +54,32 @@
 
       <!-- 右側內容區 -->
       <main class="matrix-content-area">
+        <!-- 無痕修改：個人預計排表（只存在這台裝置） -->
+        <div v-if="incognito" class="incognito-banner">
+          <i class="mdi mdi-incognito incognito-banner-icon"></i>
+          <div class="incognito-banner-text">
+            <b>無痕修改中</b>：這是你個人的預計排表，只存在這台裝置，其他人看不到，也不會改動共用排表。
+            <span v-if="draftSavedAt" class="incognito-saved">草稿已存 {{ formatClock(draftSavedAt) }}</span>
+          </div>
+          <div class="incognito-banner-actions">
+            <button class="btn-secondary-sm" @click="confirmResetDraft">以共用排表重新開始</button>
+            <button v-if="canEditCurrentGuild" class="btn-primary-sm" @click="confirmPublishDraft">套用到共用排表</button>
+            <button class="btn-secondary-sm" @click="exitIncognito">離開無痕</button>
+          </div>
+        </div>
+
         <!-- 團隊工具列 -->
         <div class="matrix-toolbar">
           <div class="toolbar-left">
             <span class="toolbar-section-title">團隊配置</span>
-            <button class="btn-secondary-sm margin-l" :disabled="isSaving || !canEditCurrentGuild" @click="saveRosterBoard">
-              {{ isSaving ? '保存中...' : '保存陣容' }}
-            </button>
-            <button v-if="canEditCurrentGuild && matrixTeams.length < 5" class="btn-primary-sm margin-l" @click="addTeam">+ 添加團隊</button>
-            <button class="btn-secondary-sm margin-l" :disabled="!canEditCurrentGuild" @click="openBatchEditModal">批量編輯</button>
+            <template v-if="!incognito">
+              <button class="btn-secondary-sm margin-l" :disabled="saveState === 'saving' || !canEditCurrentGuild" @click="saveSharedBoard({ manual: true })">
+                {{ saveState === 'saving' ? '保存中...' : '立即保存' }}
+              </button>
+              <span v-if="canEditCurrentGuild && saveStateText" :class="['save-state-text', saveState]" :title="saveStateTitle">{{ saveStateText }}</span>
+            </template>
+            <button v-if="canEditBoard && matrixTeams.length < 5" class="btn-primary-sm margin-l" @click="addTeam">+ 添加團隊</button>
+            <button class="btn-secondary-sm margin-l" :disabled="!canEditBoard" @click="openBatchEditModal">批量編輯</button>
 
             <!-- 顯示副職開關 -->
             <div class="inline-switch-group margin-l">
@@ -60,17 +99,26 @@
               </label>
             </div>
 
-            <button v-if="canEditCurrentGuild" class="btn-link text-red margin-l font-bold" @click="confirmClearRoster">清空陣容</button>
+            <button v-if="canEditBoard" class="btn-link text-red margin-l font-bold" @click="confirmClearRoster">清空陣容</button>
+
+            <button
+              :class="['btn-incognito', 'margin-l', { active: incognito }]"
+              :disabled="!boardLoaded"
+              :title="incognito ? '回到共用排表（草稿會保留在這台裝置）' : '個人預計排表：只存在這台裝置，其他人看不到，也不會改動共用排表'"
+              @click="incognito ? exitIncognito() : enterIncognito()"
+            >
+              <i class="mdi mdi-incognito"></i> {{ incognito ? '離開無痕' : (hasStoredDraft ? '無痕修改（有草稿）' : '無痕修改') }}
+            </button>
           </div>
 
           <div class="toolbar-right">
             <span class="template-select-label">團隊排表</span>
             <div class="custom-select-wrapper" @click.stop>
-              <div class="custom-select-input" :class="{ disabled: !canEditCurrentGuild }" @click="canEditCurrentGuild && (showTemplateDropdown = !showTemplateDropdown)">
+              <div class="custom-select-input" :class="{ disabled: !canEditBoard }" @click="canEditBoard && (showTemplateDropdown = !showTemplateDropdown)">
                 <span>{{ appliedTemplateName || '選擇陣容模板' }}</span>
                 <i class="mdi mdi-chevron-down select-arrow"></i>
               </div>
-              <div v-if="showTemplateDropdown && canEditCurrentGuild" class="custom-select-dropdown">
+              <div v-if="showTemplateDropdown && canEditBoard" class="custom-select-dropdown">
                 <div 
                   v-for="tpl in templateOptions" 
                   :key="tpl.id" 
@@ -128,7 +176,7 @@
           :availableSchools="availableSchools"
           :schoolColorMap="schoolColorMap"
           :showSecondarySchool="showSecondarySchool"
-          :canEdit="canEditCurrentGuild"
+          :canEdit="canEditBoard"
           @drag-start-bench="onDragStartBench"
           @drop-bench="onDropOnBench"
           @remove-bench="removeMemberFromBench"
@@ -142,7 +190,8 @@
           :schoolColorMap="schoolColorMap"
           :showSecondarySchool="showSecondarySchool"
           :showDetails="showDetails"
-          :canEdit="canEditCurrentGuild"
+          :canEdit="canEditBoard"
+          :remoteMarks="remoteMarks"
           @open-edit-team="openEditTeamModal"
           @add-squad="addSquadToTeam"
           @drag-start-squad="onDragStartSquad"
@@ -162,7 +211,8 @@
           :schoolColorMap="schoolColorMap"
           v-model:topNote="topNoteText"
           v-model:topNoteFontSize="topNoteFontSize"
-          :canEdit="canEditCurrentGuild"
+          :canEdit="canEditBoard"
+          :remoteMarks="remoteMarks"
           @click-slot="handleSlotClick"
           @drag-start-slot="onDragStartSlot"
           @drop-slot="onDropOnSlot"
@@ -697,10 +747,8 @@
         <div class="modal-header">
           <h3>排表信息</h3>
           <div class="modal-header-actions">
-            <template v-if="canEditCurrentGuild">
-              <button class="btn-link" @click="openFullMemberEditModal(activeSlotForModal?.assignedMember)">修改成員</button>
-              <button class="btn-link text-red margin-l" @click="removeMemberFromSlot(activeSlotForModal)">移除席位</button>
-            </template>
+            <button v-if="canEditCurrentGuild" class="btn-link" @click="openFullMemberEditModal(activeSlotForModal?.assignedMember)">修改成員</button>
+            <button v-if="canEditBoard" class="btn-link text-red margin-l" @click="removeMemberFromSlot(activeSlotForModal)">移除席位</button>
             <span class="close-btn margin-l" @click="showSlotInfoModal = false">&times;</span>
           </div>
         </div>
@@ -732,7 +780,7 @@
                 v-for="r in personalRoleOptions" 
                 :key="r"
                 :class="['role-pill-btn', { active: tempSlotRoles.includes(r) }]"
-                @click="canEditCurrentGuild && toggleTempSlotRole(r)"
+                @click="canEditBoard && toggleTempSlotRole(r)"
               >
                 {{ r }}
               </button>
@@ -745,8 +793,8 @@
             <div class="skill-input-row margin-t">
               <label>絕技：</label>
               <div class="custom-dropdown-container">
-                <input type="text" v-model="tempSlotJueji" :disabled="!canEditCurrentGuild" placeholder="輸入或選擇絕技" class="skill-field flex-1" />
-                <button v-if="canEditCurrentGuild" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('jueji_info')">
+                <input type="text" v-model="tempSlotJueji" :disabled="!canEditBoard" placeholder="輸入或選擇絕技" class="skill-field flex-1" />
+                <button v-if="canEditBoard" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('jueji_info')">
                   <i :class="['mdi', 'mdi-chevron-down', { rotate: activeSkillDropdown === 'jueji_info' }]"></i>
                 </button>
                 <div v-if="activeSkillDropdown === 'jueji_info'" class="skill-dropdown-panel" @click.stop>
@@ -760,8 +808,8 @@
             <div class="skill-input-row margin-t">
               <label>群俠百家：</label>
               <div class="custom-dropdown-container">
-                <input type="text" v-model="tempSlotQunxia" :disabled="!canEditCurrentGuild" placeholder="輸入或選擇群俠百家" class="skill-field flex-1" />
-                <button v-if="canEditCurrentGuild" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('qunxia_info')">
+                <input type="text" v-model="tempSlotQunxia" :disabled="!canEditBoard" placeholder="輸入或選擇群俠百家" class="skill-field flex-1" />
+                <button v-if="canEditBoard" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('qunxia_info')">
                   <i :class="['mdi', 'mdi-chevron-down', { rotate: activeSkillDropdown === 'qunxia_info' }]"></i>
                 </button>
                 <div v-if="activeSkillDropdown === 'qunxia_info'" class="skill-dropdown-panel" @click.stop>
@@ -781,8 +829,8 @@
             <div class="skill-input-row margin-t">
               <label>流派技能：</label>
               <div class="custom-dropdown-container">
-                <input type="text" v-model="tempSlotZhuangbei" :disabled="!canEditCurrentGuild" placeholder="輸入或選擇流派技能" class="skill-field flex-1" />
-                <button v-if="canEditCurrentGuild" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('liupai_info')">
+                <input type="text" v-model="tempSlotZhuangbei" :disabled="!canEditBoard" placeholder="輸入或選擇流派技能" class="skill-field flex-1" />
+                <button v-if="canEditBoard" type="button" class="dropdown-toggle-btn" @click.stop="toggleSkillDropdown('liupai_info')">
                   <i :class="['mdi', 'mdi-chevron-down', { rotate: activeSkillDropdown === 'liupai_info' }]"></i>
                 </button>
                 <div v-if="activeSkillDropdown === 'liupai_info'" class="skill-dropdown-panel" @click.stop>
@@ -802,8 +850,8 @@
         </div>
 
         <div class="modal-footer space-between">
-          <button v-if="canEditCurrentGuild" class="btn-primary" @click="saveSlotInfo">保存</button>
-          <button class="btn-secondary" @click="showSlotInfoModal = false">{{ canEditCurrentGuild ? '取消' : '關閉' }}</button>
+          <button v-if="canEditBoard" class="btn-primary" @click="saveSlotInfo">保存</button>
+          <button class="btn-secondary" @click="showSlotInfoModal = false">{{ canEditBoard ? '取消' : '關閉' }}</button>
         </div>
       </div>
     </div>
@@ -1155,8 +1203,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, inject, toRaw } from 'vue'
 import { supabase } from '../../utils/supabase'
+import { flattenBoard, diffMaps, applyPatch, fullPatch, memberIdsInPatch, materializeBoard, reconcileBoard, dedupeBoardIds } from './rosterSync'
+import { useRosterCollab } from './useRosterCollab'
 import { getWriteError } from '../../utils/writeResult'
 import RosterSidebar from './components/RosterSidebar.vue'
 import RosterMatrixView from './components/RosterMatrixView.vue'
@@ -1203,7 +1253,6 @@ const schoolColorMap = schoolBgMap(SCHOOLS)
 
 // 所有 State 宣告
 const allMembers = ref([])
-const isSaving = ref(false)
 const showSecondarySchool = ref(false)
 const showGodlyStar = ref(false)
 const showDetails = ref(false)
@@ -1358,6 +1407,361 @@ const currentUserProfile = computed(() => props.userProfile || localUserProfile.
 // ★ 核心：當前使用者是否具備編輯該幫會陣容之權限 ★
 const canEditCurrentGuild = computed(() => canEditGuild(currentUserProfile.value, currentGuildId.value))
 
+// ================= 即時多人編輯 ＋ 無痕修改 =================
+// 共用排表：每次修改會即時送給同一張排表的線上成員，停手 1.5 秒後自動儲存到雲端。
+// 無痕修改：個人預計排表，只存在這台裝置（localStorage），不送出、不儲存；
+//   沒有編輯權的人也能用；期間別人的修改仍會在背景更新共用排表，離開無痕時就會看到。
+const account = inject('account', null)
+const sessionUser = ref(null)
+const incognito = ref(false)
+// 排表上的操作（拖拽、席位設定、團隊…）；新增／修改成員資料仍需真正的編輯權
+const canEditBoard = computed(() => incognito.value || canEditCurrentGuild.value)
+
+const myProfile = computed(() => account?.profile?.value || currentUserProfile.value)
+const myUserId = computed(() => sessionUser.value?.id || myProfile.value?.id || null)
+const myDisplayName = computed(() =>
+  (myProfile.value?.nickname || '').trim() || myProfile.value?.username || sessionUser.value?.email?.split('@')[0] || '未命名'
+)
+
+const SAVE_DELAY_MS = 1500
+const FLUSH_DELAY_MS = 120
+const REMOTE_MARK_MS = 4000
+const MAX_VISIBLE_PEERS = 6
+
+const boardLoaded = ref(false)
+const saveState = ref('idle') // idle | dirty | saving | saved | error
+const lastSavedAt = ref(null)
+const lastSaveError = ref('')
+const remoteMarks = ref({})
+const hasStoredDraft = ref(false)
+const draftSavedAt = ref(null)
+
+let syncedMap = null // 目前所知的共用排表（含自己已送出的修改）
+let flushTimer = null
+let saveTimer = null
+let dirty = false // 共用排表有自己的修改還沒存到雲端
+let savingPromise = null
+let resaveQueued = null
+let saveErrorNotified = false
+const markTimers = new Map()
+const memberCache = new Map() // 排表快照與別人送來的成員資料（本機成員名單沒有時使用）
+
+const memberById = computed(() => new Map((allMembers.value || []).filter(m => m && m.id != null).map(m => [m.id, m])))
+const resolveMember = (id) =>
+  memberById.value.get(id) || memberCache.get(id) || { id, name: '未知成員', schools: [], currentSchool: '', rolePreference: [], rolePrefList: [] }
+const cacheMembers = (list) => (list || []).forEach(m => { if (m && m.id != null) memberCache.set(m.id, m) })
+const cleanMember = (m) => {
+  if (!m) return null
+  const { assigned, ...rest } = toRaw(m)
+  return rest
+}
+const memberSnapshots = (ids) => ids.map(id => cleanMember(memberById.value.get(id) || memberCache.get(id))).filter(Boolean)
+
+const currentBoardMap = () => flattenBoard({ teams: matrixTeams.value, bench: benchSeats.value, note: topNoteText.value })
+
+const formatClock = (d) => (d ? new Date(d).toLocaleTimeString('zh-TW', { hour12: false }) : '')
+
+const peerColor = (uid) => {
+  let h = 0
+  for (const ch of String(uid || '')) h = (h * 31 + ch.codePointAt(0)) % 360
+  return `hsl(${h}, 60%, 45%)`
+}
+
+const {
+  status: collabStatus,
+  peers,
+  connect: collabConnect,
+  updateMeta: collabUpdateMeta,
+  send: collabSend,
+  disconnect: collabDisconnect
+} = useRosterCollab({
+  supabase,
+  onPatch: (payload) => handleRemotePatch(payload),
+  onFull: (payload) => handleFullState(payload),
+  onPeerJoin: (meta, amResponder) => { if (amResponder) sendFullStateTo(meta.tab) }
+})
+
+const visiblePeers = computed(() => peers.value.slice(0, MAX_VISIBLE_PEERS))
+const hiddenPeerCount = computed(() => Math.max(0, peers.value.length - MAX_VISIBLE_PEERS))
+const collabStatusText = computed(() => {
+  if (collabStatus.value === 'connecting') return '連線中…'
+  if (collabStatus.value === 'live') return peers.value.length > 1 ? `${peers.value.length} 人在線` : '即時同步'
+  return '即時同步中斷'
+})
+const collabStripTitle = computed(() =>
+  collabStatus.value === 'live' || collabStatus.value === 'connecting'
+    ? '同一張排表的修改會即時同步給線上的人'
+    : '即時同步連線中斷：你的修改仍會自動儲存到雲端，但看不到別人的即時修改；重新整理頁面可重新連線'
+)
+const peerTitle = (p) => {
+  const state = p.incognito ? '無痕修改中（個人草稿，不影響共用排表）' : (p.canEdit ? (p.editing ? '正在編輯' : '可編輯') : '僅查看')
+  return `${p.name}${p.self ? '（你）' : ''}：${state}${p.tabs > 1 ? `（${p.tabs} 個分頁）` : ''}`
+}
+
+const saveStateText = computed(() => ({
+  dirty: '待儲存…',
+  saving: '儲存中…',
+  saved: `已自動儲存 ${formatClock(lastSavedAt.value)}`,
+  error: '自動儲存失敗'
+})[saveState.value] || '')
+const saveStateTitle = computed(() =>
+  saveState.value === 'error'
+    ? `儲存失敗：${lastSaveError.value}（按「立即保存」重試）`
+    : '修改會即時同步給線上的人，並自動儲存到雲端'
+)
+
+const applyMapToBoard = (map) => {
+  const r = reconcileBoard({ teams: matrixTeams.value, bench: benchSeats.value }, map, resolveMember)
+  if (r.teams !== matrixTeams.value) matrixTeams.value = r.teams
+  if (r.substitutes !== benchSeats.value.substitutes) benchSeats.value.substitutes = r.substitutes
+  if (r.absentees !== benchSeats.value.absentees) benchSeats.value.absentees = r.absentees
+  if (r.note !== topNoteText.value) topNoteText.value = r.note
+}
+
+// 本機修改：共用排表 → 送出差異並排程自動儲存；無痕 → 只存草稿
+const flushLocalChanges = () => {
+  clearTimeout(flushTimer)
+  flushTimer = null
+  if (!boardLoaded.value) return
+  const cur = currentBoardMap()
+  if (incognito.value) return storeDraft(cur)
+  if (!canEditCurrentGuild.value) return
+  const patch = diffMaps(syncedMap, cur)
+  if (!patch) return
+  syncedMap = cur
+  collabSend('patch', { patch, members: memberSnapshots(memberIdsInPatch(patch)) })
+  markDirty()
+}
+
+const scheduleFlush = () => {
+  if (!boardLoaded.value) return
+  clearTimeout(flushTimer)
+  flushTimer = setTimeout(flushLocalChanges, FLUSH_DELAY_MS)
+}
+
+// 只追蹤會同步的欄位（成員的 assigned 等畫面狀態不算）
+watch(currentBoardMap, scheduleFlush)
+
+const scheduleSave = () => {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => saveSharedBoard(), SAVE_DELAY_MS)
+}
+
+const markDirty = () => {
+  dirty = true
+  if (saveState.value !== 'saving') saveState.value = 'dirty'
+  scheduleSave()
+}
+
+// 儲存「共用排表」到雲端（無痕模式下也只會存共用排表，不會存到草稿）
+const saveSharedBoard = async ({ manual = false } = {}) => {
+  clearTimeout(saveTimer)
+  saveTimer = null
+  if (!canEditCurrentGuild.value) return manual && notify('您目前僅具備該幫會之查看權限，無法保存陣容！')
+  if (!props.leagueItem?.id) return manual && notify('找不到對應的聯賽，無法保存陣容！')
+  if (!boardLoaded.value || !syncedMap) return
+  if (!incognito.value) flushLocalChanges()
+  if (savingPromise) {
+    resaveQueued = { manual: manual || !!resaveQueued?.manual }
+    return savingPromise
+  }
+
+  dirty = false
+  saveState.value = 'saving'
+  const board = materializeBoard(syncedMap, resolveMember)
+  const payload = JSON.parse(JSON.stringify(
+    { matrix_teams: mergeBenchIntoTeams(board.teams, board.bench), board_note: board.note.trim() },
+    (key, value) => (key === 'assigned' ? undefined : value)
+  ))
+  savingPromise = (async () => {
+    try {
+      const error = getWriteError(await supabase
+        .from('guild_rosters')
+        .update({ ...payload, updated_at: new Date().toISOString() })
+        .eq('id', props.leagueItem.id)
+        .select('id'))
+      if (error) throw new Error(error)
+      lastSavedAt.value = new Date()
+      lastSaveError.value = ''
+      saveErrorNotified = false
+      saveState.value = dirty ? 'dirty' : 'saved'
+      if (manual) notify('陣容已儲存至雲端資料庫！同幫會成員登入即可看到最新排表。')
+    } catch (err) {
+      console.error('儲存失敗:', err)
+      dirty = true
+      saveState.value = 'error'
+      lastSaveError.value = err.message
+      if (manual || !saveErrorNotified) notify('陣容保存失敗：' + err.message)
+      saveErrorNotified = true
+    } finally {
+      savingPromise = null
+    }
+  })()
+  await savingPromise
+  if (resaveQueued) {
+    const next = resaveQueued
+    resaveQueued = null
+    return saveSharedBoard(next)
+  }
+}
+
+const markRemoteSlots = (patch, uid, name) => {
+  if (!uid) return
+  const color = peerColor(uid)
+  const next = { ...remoteMarks.value }
+  Object.keys(patch.set || {}).forEach(key => {
+    const [kind, tid, qid, idx] = key.split('|')
+    if (kind !== 's') return
+    const team = matrixTeams.value.find(t => String(t.id) === tid)
+    const slot = team?.squads?.find(q => String(q.id) === qid)?.slots?.[Number(idx)]
+    if (!slot) return
+    const slotId = slot.id
+    next[slotId] = { name: name || '其他人', color }
+    clearTimeout(markTimers.get(slotId))
+    markTimers.set(slotId, setTimeout(() => {
+      const rest = { ...remoteMarks.value }
+      delete rest[slotId]
+      remoteMarks.value = rest
+      markTimers.delete(slotId)
+    }, REMOTE_MARK_MS))
+  })
+  remoteMarks.value = next
+}
+
+// 別人的修改：與自己還沒送出的修改合併（不同單位兩邊都保留）
+const handleRemotePatch = ({ patch, members, uid, name }) => {
+  if (!boardLoaded.value || !patch) return
+  cacheMembers(members)
+  if (incognito.value) {
+    syncedMap = applyPatch(syncedMap, patch)
+    return
+  }
+  const local = currentBoardMap()
+  syncedMap = applyPatch(syncedMap, patch)
+  applyMapToBoard(applyPatch(local, patch))
+  markRemoteSlots(patch, uid, name)
+  // 自己也有修改待存時，等大家都停手再存，存到的才是合併後的排表
+  if (dirty) scheduleSave()
+}
+
+// 剛加入時，由線上的編輯者送來整份排表（可能有還沒存到雲端的修改）
+const handleFullState = ({ patch, members }) => {
+  if (!boardLoaded.value || !patch) return
+  cacheMembers(members)
+  const delta = diffMaps(syncedMap, applyPatch({}, patch))
+  if (delta) handleRemotePatch({ patch: delta, members })
+}
+
+const sendFullStateTo = (tab) => {
+  if (!boardLoaded.value || !syncedMap || !canEditCurrentGuild.value) return
+  if (!incognito.value) flushLocalChanges()
+  const patch = fullPatch(syncedMap)
+  collabSend('full', { to: tab, patch, members: memberSnapshots(memberIdsInPatch(patch)) })
+}
+
+// ---- 無痕草稿（每個帳號、每場聯賽一份，存在這台裝置） ----
+const draftStorageKey = () => `roster-draft:${props.leagueItem?.id || 'none'}:${myUserId.value || 'anon'}`
+const readStoredDraft = () => {
+  try {
+    const raw = localStorage.getItem(draftStorageKey())
+    const draft = raw ? JSON.parse(raw) : null
+    return draft && draft.map ? draft : null
+  } catch (e) {
+    return null
+  }
+}
+const storeDraft = (map) => {
+  try {
+    localStorage.setItem(draftStorageKey(), JSON.stringify({
+      map,
+      members: memberSnapshots(memberIdsInPatch(fullPatch(map))),
+      savedAt: Date.now()
+    }))
+    draftSavedAt.value = new Date()
+    hasStoredDraft.value = true
+  } catch (e) {
+    notify('無痕草稿儲存失敗（瀏覽器儲存空間不足或已停用）。')
+  }
+}
+const clearStoredDraft = () => {
+  try { localStorage.removeItem(draftStorageKey()) } catch (e) { /* 無法存取時略過 */ }
+  hasStoredDraft.value = false
+  draftSavedAt.value = null
+}
+
+const enterIncognito = () => {
+  if (incognito.value || !boardLoaded.value) return
+  flushLocalChanges()
+  const stored = readStoredDraft()
+  incognito.value = true
+  if (stored) {
+    cacheMembers(stored.members)
+    applyMapToBoard(stored.map)
+    draftSavedAt.value = stored.savedAt ? new Date(stored.savedAt) : null
+  } else {
+    draftSavedAt.value = null
+  }
+  collabUpdateMeta({ mode: 'incognito' })
+  notify(stored
+    ? '已進入無痕修改，載入你上次的草稿。'
+    : '已進入無痕修改：從目前的共用排表開始，之後的修改只存在這台裝置。')
+}
+
+const exitIncognito = () => {
+  if (!incognito.value) return
+  clearTimeout(flushTimer)
+  const draft = currentBoardMap()
+  // 草稿與共用排表相同時不留草稿，下次進入會從當時的共用排表開始
+  if (diffMaps(syncedMap, draft)) storeDraft(draft)
+  else clearStoredDraft()
+  incognito.value = false
+  applyMapToBoard(syncedMap)
+  collabUpdateMeta({ mode: 'live' })
+}
+
+const confirmResetDraft = () => {
+  triggerConfirmModal('以共用排表重新開始', '無痕草稿會被目前的共用排表取代，草稿裡的修改將會消失。', () => {
+    applyMapToBoard(syncedMap)
+    flushLocalChanges()
+  })
+}
+
+const confirmPublishDraft = () => {
+  if (!canEditCurrentGuild.value) return
+  triggerConfirmModal('套用到共用排表', '共用排表會改成你目前的無痕草稿，並立即同步給線上的其他人、自動儲存到雲端。', () => {
+    incognito.value = false
+    collabUpdateMeta({ mode: 'live' })
+    clearStoredDraft()
+    // 草稿與共用排表的差異會當成一般修改送出並自動儲存
+    flushLocalChanges()
+  })
+}
+
+// 載入完成後開始同步
+const initBoardSync = () => {
+  dedupeBoardIds(matrixTeams.value)
+  syncedMap = currentBoardMap()
+  hasStoredDraft.value = !!readStoredDraft()
+  boardLoaded.value = true
+  if (!props.leagueItem?.id) return
+  collabConnect(`roster:${props.leagueItem.id}`, {
+    uid: myUserId.value,
+    name: myDisplayName.value,
+    canEdit: canEditCurrentGuild.value,
+    mode: 'live',
+    at: Date.now()
+  })
+}
+
+watch(myDisplayName, (name) => collabUpdateMeta({ name }))
+
+const handleBeforeUnload = (e) => {
+  if (dirty || savingPromise) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+
 const assignedMemberIds = computed(() => {
   const set = new Set()
   if (Array.isArray(matrixTeams.value)) {
@@ -1483,13 +1887,12 @@ const closeAllSkillDropdowns = () => {
 }
 
 const fetchRosterDataFromDB = async () => {
+  const { data: { session } } = await supabase.auth.getSession()
+  sessionUser.value = session?.user || null
   // 自動補抓 Profile 備用
-  if (!props.userProfile) {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (session) {
-      const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
-      if (profile) localUserProfile.value = profile
-    }
+  if (!props.userProfile && session) {
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
+    if (profile) localUserProfile.value = profile
   }
 
   const targetGuildName = leagueInfo.value.guild
@@ -1522,6 +1925,9 @@ const fetchRosterDataFromDB = async () => {
 
   if (rosterData && rosterData.matrix_teams && rosterData.matrix_teams.length > 0) {
     const { teams, bench } = splitBenchFromTeams(rosterData.matrix_teams)
+    // 排表裡的成員快照：成員已不在名單時（例如被刪除）仍顯示得出來
+    teams.forEach(t => t.squads?.forEach(q => q.slots?.forEach(s => cacheMembers([s?.assignedMember]))))
+    cacheMembers([...bench.substitutes, ...bench.absentees])
     if (teams.length > 0) matrixTeams.value = teams
     benchSeats.value = bench
     syncRosterMembersWithLatest()
@@ -1590,30 +1996,6 @@ const fetchGuildMembersFromDB = async () => {
   }
 }
 
-const saveRosterBoard = async () => {
-  if (!canEditCurrentGuild.value) return notify('您目前僅具備該幫會之查看權限，無法保存陣容！')
-  if (!props.leagueItem?.id) return notify('找不到對應的聯賽，無法保存陣容！')
-  isSaving.value = true
-  try {
-    const error = getWriteError(await supabase
-      .from('guild_rosters')
-      .update({
-        matrix_teams: mergeBenchIntoTeams(matrixTeams.value, benchSeats.value),
-        board_note: topNoteText.value.trim(),
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', props.leagueItem.id)
-      .select('id'))
-
-    if (error) throw new Error(error)
-    notify('陣容成功儲存至雲端資料庫！同幫會成員登入即可看到最新排表。')
-  } catch (err) {
-    console.error('儲存失敗:', err)
-    notify('陣容保存失敗：' + err.message)
-  } finally {
-    isSaving.value = false
-  }
-}
 
 const openExportPreviewModal = () => {
   exportVisibleTeamIds.value = matrixTeams.value.map(t => t.id)
@@ -1725,7 +2107,7 @@ const saveNewMember = async () => {
 }
 
 const addTeam = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (matrixTeams.value.length >= 5) return notify('最多只能創建 5 個團隊！')
   const num = matrixTeams.value.length + 1
   const defaultColor = teamColorOptions[(num - 1) % teamColorOptions.length].color
@@ -1745,7 +2127,7 @@ const addTeam = () => {
 }
 
 const addSquadToTeam = (team) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (team.squads.length >= 5) return notify('每個團隊最多只能創建 5 個小隊！')
   const squadNum = team.squads.length + 1
   team.squads.push({
@@ -1766,25 +2148,25 @@ let targetSquadRef = null
 let draggedBenchRef = null
 
 const onDragStartPendingMember = (member) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   draggedType = 'pendingMember'
   draggedPendingMember = member
 }
 
 const onDragStartSlot = ({ team, squad, slot }) => {
-  if (!canEditCurrentGuild.value || !slot.assignedMember) return
+  if (!canEditBoard.value || !slot.assignedMember) return
   draggedType = 'slotMember'
   draggedSlotRef = slot
 }
 
 const onDragStartSquad = ({ team, squad }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   draggedType = 'squad'
   draggedSquadRef = squad
 }
 
 const onDragStartBench = ({ zone, index }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   draggedType = 'benchMember'
   draggedBenchRef = { zone, index }
 }
@@ -1797,7 +2179,7 @@ const resetDragState = () => {
 }
 
 const onDropOnSlot = ({ team, squad, slot: targetSlot }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (draggedType === 'pendingMember' && draggedPendingMember) {
     if (targetSlot.assignedMember) targetSlot.assignedMember.assigned = false
     targetSlot.assignedMember = draggedPendingMember
@@ -1845,7 +2227,7 @@ const onDropOnSlot = ({ team, squad, slot: targetSlot }) => {
 
 // 拖入候補 / 不出席席位區：可來自待選成員、排表席位或另一個席位區
 const onDropOnBench = ({ zone }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const targetList = benchSeats.value[zone]
   if (!targetList) return resetDragState()
 
@@ -1864,13 +2246,13 @@ const onDropOnBench = ({ zone }) => {
 }
 
 const removeMemberFromBench = ({ zone, index }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const [removed] = benchSeats.value[zone]?.splice(index, 1) || []
   if (removed) removed.assigned = false
 }
 
 const onDropOnSquadColumn = ({ team, squad: targetSquad }) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (draggedType === 'squad' && draggedSquadRef && draggedSquadRef !== targetSquad) {
     targetSquadRef = targetSquad
     showSwapSquadModal.value = true
@@ -1878,7 +2260,7 @@ const onDropOnSquadColumn = ({ team, squad: targetSquad }) => {
 }
 
 const executeSwapSquad = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (draggedSquadRef && targetSquadRef) {
     const tempSlots = draggedSquadRef.slots
     draggedSquadRef.slots = targetSquadRef.slots
@@ -1908,13 +2290,13 @@ const executeSwapSquad = () => {
 }
 
 const openEditTeamModal = (idx) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   activeEditTeamIndex.value = idx
   showEditTeamModal.value = true
 }
 
 const deleteCurrentEditingTeam = () => {
-  if (!canEditCurrentGuild.value || !currentEditingTeam.value) return
+  if (!canEditBoard.value || !currentEditingTeam.value) return
   triggerConfirmModal(
     '移除團隊',
     `確定要移除團隊「${currentEditingTeam.value.name}」嗎？`,
@@ -1937,7 +2319,7 @@ const deleteCurrentEditingTeam = () => {
 }
 
 const deleteSquadFromEditingTeam = (team, index) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const squad = team.squads[index]
   if (squad) {
     squad.slots.forEach(slot => {
@@ -1951,7 +2333,7 @@ const deleteSquadFromEditingTeam = (team, index) => {
 }
 
 const removeMemberFromSlot = (slot) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (slot && slot.assignedMember) {
     slot.assignedMember.assigned = false
     slot.assignedMember = null
@@ -1961,7 +2343,7 @@ const removeMemberFromSlot = (slot) => {
 
 const isInfoQunxiaSelected = (qName) => typeof tempSlotQunxia.value === 'string' && tempSlotQunxia.value.split(',').map(s => s.trim()).includes(qName)
 const toggleInfoQunxia = (qName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   let list = (typeof tempSlotQunxia.value === 'string' && tempSlotQunxia.value) ? tempSlotQunxia.value.split(',').map(s => s.trim()).filter(Boolean) : []
   const idx = list.indexOf(qName)
   if (idx > -1) list.splice(idx, 1)
@@ -1971,7 +2353,7 @@ const toggleInfoQunxia = (qName) => {
 
 const isInfoLiupaiSelected = (lName) => typeof tempSlotZhuangbei.value === 'string' && tempSlotZhuangbei.value.split(',').map(s => s.trim()).includes(lName)
 const toggleInfoLiupai = (lName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   let list = (typeof tempSlotZhuangbei.value === 'string' && tempSlotZhuangbei.value) ? tempSlotZhuangbei.value.split(',').map(s => s.trim()).filter(Boolean) : []
   const idx = list.indexOf(lName)
   if (idx > -1) list.splice(idx, 1)
@@ -1981,7 +2363,7 @@ const toggleInfoLiupai = (lName) => {
 
 const isConfigQunxiaSelected = (qName) => typeof tempConfigQunxia.value === 'string' && tempConfigQunxia.value.split(',').map(s => s.trim()).includes(qName)
 const toggleConfigQunxia = (qName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   let list = (typeof tempConfigQunxia.value === 'string' && tempConfigQunxia.value) ? tempConfigQunxia.value.split(',').map(s => s.trim()).filter(Boolean) : []
   const idx = list.indexOf(qName)
   if (idx > -1) list.splice(idx, 1)
@@ -1991,7 +2373,7 @@ const toggleConfigQunxia = (qName) => {
 
 const isConfigLiupaiSelected = (lName) => typeof tempConfigZhuangbei.value === 'string' && tempConfigZhuangbei.value.split(',').map(s => s.trim()).includes(lName)
 const toggleConfigLiupai = (lName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   let list = (typeof tempConfigZhuangbei.value === 'string' && tempConfigZhuangbei.value) ? tempConfigZhuangbei.value.split(',').map(s => s.trim()).filter(Boolean) : []
   const idx = list.indexOf(lName)
   if (idx > -1) list.splice(idx, 1)
@@ -2012,7 +2394,7 @@ const handleSlotClick = ({ team, squad, slot, slotIdx }) => {
     tempSlotZhuangbei.value = slot.zhuangbei || ''
     showSlotInfoModal.value = true
   } else {
-    if (!canEditCurrentGuild.value) return
+    if (!canEditBoard.value) return
     const cfg = slot.templateConfig || {}
     tempConfigSchools.value = [...(cfg.schools || [])]
     tempConfigRoles.value = [...(cfg.roles || [])]
@@ -2025,14 +2407,14 @@ const handleSlotClick = ({ team, squad, slot, slotIdx }) => {
 }
 
 const toggleTempSlotRole = (r) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const idx = tempSlotRoles.value.indexOf(r)
   if (idx > -1) tempSlotRoles.value.splice(idx, 1)
   else tempSlotRoles.value.push(r)
 }
 
 const saveSlotInfo = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (activeSlotForModal.value) {
     activeSlotForModal.value.roles = [...tempSlotRoles.value]
     activeSlotForModal.value.jueji = tempSlotJueji.value.trim()
@@ -2043,21 +2425,21 @@ const saveSlotInfo = () => {
 }
 
 const toggleConfigSchool = (sName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const idx = tempConfigSchools.value.indexOf(sName)
   if (idx > -1) tempConfigSchools.value.splice(idx, 1)
   else tempConfigSchools.value.push(sName)
 }
 
 const toggleConfigRole = (rName) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   const idx = tempConfigRoles.value.indexOf(rName)
   if (idx > -1) tempConfigRoles.value.splice(idx, 1)
   else tempConfigRoles.value.push(rName)
 }
 
 const saveSlotConfig = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (activeSlotForModal.value) {
     activeSlotForModal.value.templateConfig = {
       schools: [...tempConfigSchools.value],
@@ -2179,7 +2561,7 @@ const toggleBatchRowLiupai = (m, lName) => {
 }
 
 const openBatchEditModal = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   try {
     const groups = []
     if (Array.isArray(matrixTeams.value)) {
@@ -2329,7 +2711,7 @@ const applyBatchLiupaiSelection = () => {
 }
 
 const saveBatchEdit = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (Array.isArray(batchMemberGroups.value)) {
     batchMemberGroups.value.forEach(g => {
       if (g && Array.isArray(g.members)) {
@@ -2348,12 +2730,14 @@ const saveBatchEdit = () => {
 }
 
 const confirmClearRoster = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   showOtherOpsDropdown.value = false
   // 清除先前被取消的動作（例如移除團隊），避免按確定時執行到錯誤的動作
   confirmActionCallback = null
   confirmTitle.value = '清空陣容'
-  confirmMessage.value = '將清空本場全部席位與候補／不出席區；按「保存陣容」後才會寫入資料庫。'
+  confirmMessage.value = incognito.value
+    ? '將清空你無痕草稿中的全部席位與候補／不出席區（不影響共用排表）。'
+    : '將清空本場全部席位與候補／不出席區，並立即同步給線上的其他人、自動儲存到雲端。'
   showConfirmModal.value = true
 }
 
@@ -2365,7 +2749,7 @@ const triggerConfirmModal = (title, message, onConfirm) => {
 }
 
 const executeConfirmAction = () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   if (confirmActionCallback) {
     confirmActionCallback()
     confirmActionCallback = null
@@ -2401,7 +2785,7 @@ const toTemplateConfig = (tplSlot = {}) => ({
 // 依位置套用模板：團隊／小隊名稱與各席位設定以模板為準，缺少的團隊、小隊、席位會補上；
 // 已排入的成員、候補與不出席區不變，多出來的團隊與小隊保留不刪
 const applyRosterTemplate = (tpl) => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditBoard.value) return
   showTemplateDropdown.value = false
   const tplTeams = Array.isArray(tpl.teams) ? tpl.teams : []
   if (tplTeams.length === 0) return notify(`模板「${tpl.name}」還沒有任何團隊設定。`)
@@ -2448,7 +2832,26 @@ const formatArrayText = (arr) => {
   return arr.join('、')
 }
 
-onMounted(fetchRosterDataFromDB)
+onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  try {
+    await fetchRosterDataFromDB()
+  } catch (err) {
+    console.warn('載入排表失敗:', err)
+  }
+  initBoardSync()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  markTimers.forEach(t => clearTimeout(t))
+  markTimers.clear()
+  if (boardLoaded.value) flushLocalChanges()
+  // 返回聯賽列表時，還沒存的共用排表修改立刻存
+  if (dirty) saveSharedBoard()
+  else clearTimeout(saveTimer)
+  collabDisconnect()
+})
 </script>
 
 <style scoped>
@@ -2463,14 +2866,51 @@ onMounted(fetchRosterDataFromDB)
 .league-time-text { font-size: 12px; color: var(--c-muted); }
 .readonly-badge { background: var(--c-warn-soft); color: var(--c-warn-text); border: 1px solid var(--c-warn-border); padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
 .btn-export { background: #3b82f6; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.header-right-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+/* 即時多人編輯：線上名單 */
+.collab-strip { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 10px 3px 8px; border: 1px solid var(--c-border); border-radius: 18px; background: var(--c-surface-2); }
+.collab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-faint); flex-shrink: 0; }
+.collab-dot.live { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2); }
+.collab-dot.connecting { background: #f59e0b; }
+.collab-dot.error, .collab-dot.offline { background: #ef4444; }
+.collab-status-text { font-size: 12px; color: var(--c-text-3); font-weight: bold; white-space: nowrap; }
+.collab-peers { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.collab-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 2px; border-radius: 12px; background: var(--c-surface); border: 1px solid var(--c-border); font-size: 12px; color: var(--c-text-2); white-space: nowrap; max-width: 180px; }
+.collab-chip.self { border-color: var(--c-primary-border); }
+.collab-chip.editing { border-color: #f59e0b; background: var(--c-warn-soft); }
+.collab-chip.incognito, .collab-chip.viewer { opacity: 0.75; }
+.collab-avatar { width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.collab-name { overflow: hidden; text-overflow: ellipsis; }
+.collab-icon { font-size: 13px; color: var(--c-muted); }
+.collab-tag.editing { font-size: 11px; font-weight: bold; color: var(--c-warn-text); }
+.collab-more { font-size: 12px; color: var(--c-muted); font-weight: bold; }
+
+/* 儲存狀態與無痕修改 */
+.save-state-text { font-size: 12px; color: var(--c-muted); white-space: nowrap; }
+.save-state-text.saved { color: #16a34a; }
+.save-state-text.saving, .save-state-text.dirty { color: var(--c-warn-text); }
+.save-state-text.error { color: #ef4444; font-weight: bold; }
+.btn-incognito { display: inline-flex; align-items: center; gap: 4px; background: var(--c-surface); border: 1px solid #8b5cf6; color: #7c3aed; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer; white-space: nowrap; }
+.btn-incognito.active { background: #7c3aed; color: #fff; }
+.btn-incognito:disabled { opacity: 0.5; cursor: not-allowed; }
+.incognito-badge { background: #7c3aed; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+.incognito-banner { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 8px; border: 1px solid #a78bfa; background: rgba(139, 92, 246, 0.1); color: var(--c-text-2); font-size: 13px; }
+.incognito-banner-icon { font-size: 22px; color: #7c3aed; }
+.incognito-banner-text { flex: 1; min-width: 0; line-height: 1.5; }
+.incognito-saved { margin-left: 8px; font-size: 12px; color: var(--c-muted); white-space: nowrap; }
+.incognito-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+html[data-theme="dark"] .btn-incognito { color: #c4b5fd; border-color: #8b5cf6; }
+html[data-theme="dark"] .btn-incognito.active { color: #fff; }
+html[data-theme="dark"] .incognito-banner-icon { color: #c4b5fd; }
 
 /* 主要內容容器 */
 .roster-main-container { flex: 1; display: flex; gap: 16px; padding: 16px 20px; overflow: visible; align-items: flex-start; }
 
 /* 右側內容區 */
 .matrix-content-area { flex: 1; display: flex; flex-direction: column; gap: 12px; overflow-x: auto; width: 100%; }
-.matrix-toolbar { display: flex; justify-content: space-between; align-items: center; background: var(--c-surface); padding: 10px 16px; border-radius: 8px; border: 1px solid var(--c-border); }
-.toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 10px; }
+.matrix-toolbar { display: flex; justify-content: space-between; align-items: center; background: var(--c-surface); padding: 10px 16px; border-radius: 8px; border: 1px solid var(--c-border); flex-wrap: wrap; gap: 8px; }
+.toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .toolbar-section-title { font-size: 14px; font-weight: bold; color: var(--c-text); }
 
 .inline-switch-group { display: flex; align-items: center; gap: 6px; }

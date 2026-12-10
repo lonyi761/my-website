@@ -54,10 +54,11 @@
                 { 
                   'has-member': slot.assignedMember, 
                   'template-guideline': !slot.assignedMember && getSlotGuidelineText(slot),
-                  'detail-mode': showDetails
+                  'detail-mode': showDetails,
+                  'remote-edited': !!remoteMarks[slot.id]
                 }
               ]"
-              :style="getSlotStyle(slot)"
+              :style="[getSlotStyle(slot), remoteMarks[slot.id] ? { '--remote-color': remoteMarks[slot.id].color } : null]"
               :draggable="canEdit && !!slot.assignedMember"
               @dragstart="canEdit && $emit('drag-start-slot', { team, squad, slot })"
               @dragover.prevent
@@ -117,6 +118,7 @@
                 </div>
               </template>
 
+              <span v-if="remoteMarks[slot.id]" class="remote-edit-tag" :title="remoteMarks[slot.id].name + ' 剛修改了這個席位'">{{ remoteMarks[slot.id].name }}</span>
               <span v-if="canEdit && slot.assignedMember" class="slot-clear-x" @click.stop="$emit('remove-member-slot', slot)" title="移除席位">&times;</span>
             </div>
           </div>
@@ -135,7 +137,9 @@ const props = defineProps({
   showSecondarySchool: Boolean,
   showGodlyStar: Boolean,
   showDetails: Boolean,
-  canEdit: { type: Boolean, default: true }
+  canEdit: { type: Boolean, default: true },
+  // 其他人剛改過的席位：{ 席位 id: { name, color } }（即時多人編輯）
+  remoteMarks: { type: Object, default: () => ({}) }
 })
 
 defineEmits([
@@ -245,4 +249,9 @@ const getSlotGuidelineText = (slot) => {
 .slot-clear-x { position: absolute; right: 4px; top: 2px; font-size: 12px; color: var(--c-faint); cursor: pointer; opacity: 0; }
 .matrix-slot-card:hover .slot-clear-x { opacity: 1; }
 .slot-clear-x:hover { color: #ef4444; }
+
+/* 其他人剛改過的席位（即時多人編輯） */
+.matrix-slot-card.remote-edited { box-shadow: 0 0 0 2px var(--remote-color, #f59e0b); animation: remote-pulse 1s ease-out 2; }
+.remote-edit-tag { position: absolute; top: -9px; left: 6px; max-width: calc(100% - 12px); padding: 0 6px; border-radius: 8px; background: var(--remote-color, #f59e0b); color: #fff; font-size: 10px; line-height: 16px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; z-index: 2; }
+@keyframes remote-pulse { 0% { transform: scale(1.03); } 100% { transform: scale(1); } }
 </style>

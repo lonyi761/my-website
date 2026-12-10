@@ -77,8 +77,10 @@
               <template v-for="(squad, sqIdx) in team.squads" :key="squad.id">
                 <tr 
                   v-for="(slot, slotIdx) in squad.slots" 
-                  :key="slot.id" 
-                  class="slot-data-row"
+                  :key="slot.id"
+                  :class="['slot-data-row', { 'remote-edited': !!remoteMarks[slot.id] }]"
+                  :style="remoteMarks[slot.id] ? { '--remote-color': remoteMarks[slot.id].color } : null"
+                  :title="remoteMarks[slot.id] ? remoteMarks[slot.id].name + ' 剛修改了這個席位' : null"
                   @dragover.prevent
                   @drop="canEdit && $emit('drop-slot', { team, squad, slot })"
                   @click="$emit('click-slot', { team, squad, slot, slotIdx })"
@@ -234,7 +236,9 @@ const props = defineProps({
   showHeaderNote: { type: Boolean, default: true },
   topNote: { type: String, default: '' },
   topNoteFontSize: { type: Number, default: 15 },
-  canEdit: { type: Boolean, default: true }
+  canEdit: { type: Boolean, default: true },
+  // 其他人剛改過的席位：{ 席位 id: { name, color } }（即時多人編輯）
+  remoteMarks: { type: Object, default: () => ({}) }
 })
 
 const emit = defineEmits(['click-slot', 'drag-start-slot', 'drop-slot', 'open-edit-team', 'update:topNote', 'update:topNoteFontSize'])
@@ -651,4 +655,8 @@ const getSlotRoleSummary = (slot) => {
   font-weight: bold;
   color: var(--c-text);
 }
+
+/* 其他人剛改過的席位（即時多人編輯） */
+.slot-data-row.remote-edited > td:not(.squad-info-cell) { box-shadow: inset 0 2px 0 var(--remote-color, #f59e0b), inset 0 -2px 0 var(--remote-color, #f59e0b); }
+.slot-data-row.remote-edited > td.member-cell { box-shadow: inset 3px 0 0 var(--remote-color, #f59e0b), inset 0 2px 0 var(--remote-color, #f59e0b), inset 0 -2px 0 var(--remote-color, #f59e0b); }
 </style>
