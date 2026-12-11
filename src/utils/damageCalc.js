@@ -13,17 +13,17 @@ export const FIELDS = {
     ['skillFlat', '技能增強'], ['skillPct', '技能增強百分比', 'pct']
   ],
   defender: [
-    ['defWai', '外功防禦'], ['defNei', '內功防禦'], ['blockWai', '外功格擋'], ['blockNei', '內功格擋'], ['critResWai', '抗外會心'], ['critResNei', '抗內會心'],
+    ['def', '防禦'], ['block', '格擋'], ['critRes', '會心抗性'],
     ['critDef', '會心防禦', 'pct'], ['shield', '氣盾'], ['elemRes', '元素抗性'], ['resist', '流派抵禦'], ['resistPct', '流派抵禦百分比', 'pct'],
     ['dmgRed', '傷害減免', 'pct'], ['skillResist', '技能減免'], ['skillResistPct', '技能減免百分比', 'pct'], ['skillDmgRed', '技能傷害減免', 'pct', 'note'],
     ['jiqiao', '技巧克制'], ['hp', '氣血']
   ]
 }
 
-// 範例面板（鐵衣 PVP 坦傷），攻擊方與受擊方是同一個角色
+// 範例面板（鐵衣 PVP 坦傷），攻擊方與受擊方是同一個角色。數字照遊戲「詳細面板」：攻擊取範圍的平均，防禦、格擋、會心抗性是整體值
 export const SAMPLE = {
-  attacker: { type: 'wai', atk: 22380, hit: 7744, crit: 11764, critDmg: 1.58, podun: 60, elem: 10280, kezhi: 20764, kezhiPct: 0.129, jiqiao: 2709, ignoreElem: 5472, pofang: 17600, skillFlat: 2150, skillPct: 0 },
-  defender: { defWai: 38942, defNei: 39868, blockWai: 7517, blockNei: 7454, critResWai: 10394, critResNei: 9815, critDef: 0.26, shield: 12165, elemRes: 7176, resist: 19662, resistPct: 0.42, dmgRed: 0.11, skillResist: 0, skillResistPct: 0.05, skillDmgRed: 0, jiqiao: 2709, hp: 1253196 }
+  attacker: { atk: 22380, hit: 7813, crit: 10764, critDmg: 1.58, podun: 60, elem: 10197, kezhi: 22764, kezhiPct: 0.129, jiqiao: 2709, ignoreElem: 5448, pofang: 17681, skillFlat: 2150, skillPct: 0 },
+  defender: { def: 38162, block: 7452, critRes: 9443, critDef: 0.24, shield: 12165, elemRes: 7278, resist: 19662, resistPct: 0.42, dmgRed: 0.11, skillResist: 1080, skillResistPct: 0.05, skillDmgRed: 0, jiqiao: 2709, hp: 1248426 }
 }
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
@@ -31,10 +31,7 @@ const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
 // 回傳技能倍率 100% 時的傷害與各項中間值
 export function calcDamage(attacker, defender, coef = COEF) {
   const a = attacker, d = defender
-  // 防禦、格擋、會心抗性分外功／內功，依攻擊方是外功還是內功職業取用
-  const suffix = a.type === 'nei' ? 'Nei' : 'Wai'
-  const pick = (key) => n(d[key + suffix])
-  const remainDef = Math.max(pick('def') - n(a.pofang), 0)
+  const remainDef = Math.max(n(d.def) - n(a.pofang), 0)
   const defReduce = 0.1 + remainDef / (remainDef + coef.def)
   // 氣盾：破盾不到氣盾 1/3 時 1 破盾抵 2 氣盾，之後 1 抵 0.5
   const shield = n(d.shield), podun = n(a.podun)
@@ -49,9 +46,9 @@ export function calcDamage(attacker, defender, coef = COEF) {
   const elemental = (1 - n(d.dmgRed)) * n(a.elem) * coef.skillRate * (1 - elemReduce)
   const base = coef.pvp * (physical + elemental) * (1 + n(a.kezhiPct) - n(d.resistPct)) * (1 + n(a.skillPct) - n(d.skillResistPct))
 
-  const remainHit = n(a.hit) - pick('block')
+  const remainHit = n(a.hit) - n(d.block)
   const hitRate = Math.min((143 * remainHit / (remainHit + coef.hit) + 95) / 100, 1)
-  const remainCrit = n(a.crit) - pick('critRes')
+  const remainCrit = n(a.crit) - n(d.critRes)
   const critRate = Math.min(Math.max(1.15 * remainCrit / (remainCrit + coef.crit), 0.05), 1)
   // 會心傷害照面板填（例如 158%）：扣掉 100% 再減對方會心防禦，保底 150%
   const rawCritBonus = n(a.critDmg) - 1 - n(d.critDef)
