@@ -1,9 +1,10 @@
 <template>
-  <!-- 未登入時的頂部列：只有不需登入的工具（幫戰沙盤、幫戰數據分析） -->
+  <!-- 未登入時的頂部列：只有不需登入的工具（幫戰沙盤、傷害計算、幫戰數據分析） -->
   <header class="guest-bar">
     <span class="guest-brand">逆水寒團隊系統<span class="guest-title"> · {{ title }}</span></span>
     <nav class="guest-links">
       <router-link to="/sandbox" class="guest-link" active-class="active">幫戰沙盤</router-link>
+      <router-link to="/damage-calc" class="guest-link" active-class="active">傷害計算</router-link>
       <router-link to="/quick-stats" class="guest-link" active-class="active">幫戰數據分析</router-link>
     </nav>
     <div class="guest-actions">

@@ -59,6 +59,10 @@
           <i class="mdi mdi-map-outline"></i> 不登入，直接使用幫戰沙盤
         </router-link>
         <p class="quick-hint">在新賽年幫戰地圖上畫戰術、擺小隊人數</p>
+        <router-link to="/damage-calc" class="btn-quick">
+          <i class="mdi mdi-calculator-variant-outline"></i> 不登入，直接使用傷害計算
+        </router-link>
+        <p class="quick-hint">填面板算期望傷害，看該優先提升哪個屬性</p>
       </div>
     </div>
 
