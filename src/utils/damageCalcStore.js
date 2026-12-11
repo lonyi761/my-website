@@ -10,13 +10,20 @@ const num = (v) => {
   const x = Number(v)
   return Number.isFinite(x) ? Math.min(Math.max(x, 0), 1e9) : 0
 }
-const cleanSide = (side, raw) => Object.fromEntries(FIELDS[side].map(([key]) => [key, num(raw?.[key])]))
+// 舊版把防禦、格擋、會心抗性分成外功／內功兩格；現在只用整體值（兩者平均，也就是詳細面板上的數字）
+const LEGACY_SPLIT = { def: ['defWai', 'defNei'], block: ['blockWai', 'blockNei'], critRes: ['critResWai', 'critResNei'] }
+const valueOf = (raw, key) => {
+  if (raw?.[key] !== undefined || !LEGACY_SPLIT[key]) return raw?.[key]
+  const [x, y] = LEGACY_SPLIT[key].map((k) => num(raw?.[k]))
+  return x && y ? Math.round((x + y) / 2) : x || y
+}
+const cleanSide = (side, raw) => Object.fromEntries(FIELDS[side].map(([key]) => [key, num(valueOf(raw, key))]))
 
 export const newBuild = (name = '未命名面板', source = SAMPLE) => {
   const now = new Date().toISOString()
   return {
     id: uid(), name, created_at: now, updated_at: now,
-    attacker: { type: source.attacker?.type === 'nei' ? 'nei' : 'wai', ...cleanSide('attacker', source.attacker) },
+    attacker: cleanSide('attacker', source.attacker),
     defender: cleanSide('defender', source.defender)
   }
 }
@@ -30,7 +37,7 @@ export const sanitizeBuild = (raw) => {
     name: String(raw.name || '未命名面板').slice(0, 30),
     created_at: raw.created_at || now,
     updated_at: raw.updated_at || now,
-    attacker: { type: raw.attacker.type === 'nei' ? 'nei' : 'wai', ...cleanSide('attacker', raw.attacker) },
+    attacker: cleanSide('attacker', raw.attacker),
     defender: cleanSide('defender', raw.defender)
   }
 }
