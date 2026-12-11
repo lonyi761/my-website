@@ -21,7 +21,7 @@
       <template v-else>
         <div class="share-note">
           <span><i class="mdi mdi-share-variant"></i> 這是別人分享的戰績（{{ formatDate(report.created_at) }} 分享）。</span>
-          <button class="btn-tool" @click="saveToMine"><i class="mdi mdi-content-save-outline"></i> 存到我的快速分析</button>
+          <button class="btn-tool" @click="saveToMine"><i class="mdi mdi-content-save-outline"></i> 存到我的幫戰數據分析</button>
         </div>
         <MatchReport
           :record="report"

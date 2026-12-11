@@ -1,7 +1,7 @@
 <template>
   <div class="quick-layout">
     <Navbar v-if="isLoggedIn" activeNav="quick" :username="username" />
-    <GuestBar v-else title="戰績快速分析" />
+    <GuestBar v-else title="幫戰數據分析" />
 
     <div class="quick-main">
       <!-- 左側：上傳與本機紀錄 -->
@@ -47,7 +47,7 @@
       <section class="quick-content">
         <div v-if="!selected" class="intro-card">
           <i class="mdi mdi-chart-box-outline intro-icon"></i>
-          <h2>戰績快速分析</h2>
+          <h2>幫戰數據分析</h2>
           <p>不需要幫會、不需要登入，直接上傳遊戲匯出的戰績 CSV 就能看完整的戰績報告。</p>
           <ol>
             <li>在遊戲內打完幫戰／聯賽後下載戰績（檔案在電腦的 <code>AppData\LocalLow\netease\逆水寒</code>）。</li>
@@ -117,7 +117,7 @@
 </template>
 
 <script setup>
-// 戰績快速分析：不需登入、不需幫會，CSV 存在本機瀏覽器；登入後可產生公開分享連結
+// 幫戰數據分析：不需登入、不需幫會，CSV 存在本機瀏覽器；登入後可產生公開分享連結
 import { ref, computed, onMounted, watch } from 'vue'
 import { supabase } from '../utils/supabase'
 import { notify } from '../utils/notify'
