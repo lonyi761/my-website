@@ -10,6 +10,7 @@
       <router-link to="/league" :class="['nav-item', { active: activeNav === 'league' }]">聯賽</router-link>
       <router-link to="/preparation" :class="['nav-item', { active: activeNav === 'preparation' }]">戰備</router-link>
       <router-link to="/sandbox" :class="['nav-item', { active: activeNav === 'sandbox' }]">幫戰沙盤</router-link>
+      <router-link to="/damage-calc" :class="['nav-item', { active: activeNav === 'damage' }]">傷害計算</router-link>
       <router-link to="/quick-stats" :class="['nav-item', { active: activeNav === 'quick' }]">幫戰數據分析</router-link>
     </nav>
 

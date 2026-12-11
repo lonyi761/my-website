@@ -14,6 +14,8 @@ const routes = [
   { path: '/share/:id', name: 'Share', component: () => import('./views/ShareView.vue'), meta: { public: true } },
   // 幫戰沙盤：不需登入，方案存在本機
   { path: '/sandbox', name: 'WarSandbox', component: () => import('./views/WarSandbox.vue'), meta: { public: true } },
+  // 傷害計算：不需登入，面板存在本機
+  { path: '/damage-calc', name: 'DamageCalc', component: () => import('./views/DamageCalc.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', redirect: '/members' }
 ]
 
