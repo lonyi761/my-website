@@ -55,7 +55,7 @@
         <template v-if="!record">
           <div class="src-tabs">
             <button :class="{ active: dataSource === 'csv' }" @click="dataSource = 'csv'"><i class="mdi mdi-upload"></i> 上傳戰績 CSV</button>
-            <button :class="{ active: dataSource === 'quick' }" @click="dataSource = 'quick'"><i class="mdi mdi-laptop"></i> 快速分析紀錄（{{ quickRecords.length }}）</button>
+            <button :class="{ active: dataSource === 'quick' }" @click="dataSource = 'quick'"><i class="mdi mdi-laptop"></i> 幫戰數據分析紀錄（{{ quickRecords.length }}）</button>
             <button :class="{ active: dataSource === 'league' }" @click="dataSource = 'league'"><i class="mdi mdi-trophy-outline"></i> 已上傳的聯賽數據{{ leagueRecords ? `（${leagueRecords.length}）` : '' }}</button>
           </div>
 
@@ -67,10 +67,10 @@
           <input ref="fileInput" type="file" accept=".csv" class="hidden-input" @change="onFile($event.target.files?.[0]); $event.target.value = ''" />
 
           <div v-if="dataSource === 'quick'" class="rec-list">
-            <button v-for="r in quickRecords" :key="r.id" class="rec-item" @click="pickRecord(fromRow(r, '快速分析'))">
+            <button v-for="r in quickRecords" :key="r.id" class="rec-item" @click="pickRecord(fromRow(r, '幫戰數據分析'))">
               <b>{{ r.my_name }}</b> vs {{ r.opp_name }}<small>{{ formatDate(r.played_at || r.added_at) }} · {{ r.my_players.length }} 對 {{ r.opp_players.length }} 人</small>
             </button>
-            <p v-if="!quickRecords.length" class="empty">這台電腦沒有快速分析的紀錄。</p>
+            <p v-if="!quickRecords.length" class="empty">這台電腦沒有幫戰數據分析的紀錄。</p>
           </div>
 
           <div v-if="dataSource === 'league'" class="rec-list">

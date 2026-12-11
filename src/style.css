@@ -11,3 +11,8 @@ html, body, #app {
   overflow-x: hidden;
   font-family: var(--font-sans);
 }
+
+/* 實際捲動的是內層 #app：固定保留捲軸空間，避免長頁面出現捲軸時頂部列左右偏移 */
+#app #app {
+  scrollbar-gutter: stable;
+}
