@@ -194,6 +194,6 @@ export async function buildCardPng(build, summary) {
   const canvas = drawBuildCard(build, summary)
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('toBlob failed')
-  const bytes = embedBuild(new Uint8Array(await blob.arrayBuffer()), { kind: 'damage_calc_build', version: 3, name: build.name, attacker: build.attacker, defender: build.defender, extra: build.extra, foeSame: build.foeSame, foe: build.foe, tower: build.tower })
+  const bytes = embedBuild(new Uint8Array(await blob.arrayBuffer()), { kind: 'damage_calc_build', version: 3, name: build.name, attacker: build.attacker, defender: build.defender, extra: build.extra, foeSame: build.foeSame, foe: build.foe, tower: build.tower, neigong: build.neigong, league: build.league, elemWeak: build.elemWeak })
   return new Blob([bytes], { type: 'image/png' })
 }
