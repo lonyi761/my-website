@@ -1,5 +1,5 @@
 // 傷害計算（傷害／坦度／拆塔／奶量）的本機儲存：面板只存在這台電腦的瀏覽器（不需登入）
-import { FIELDS, SAMPLE, EXTRA_KEYS, TOWER_FIELDS, TOWER_PRESETS } from './damageCalc'
+import { FIELDS, SAMPLE, EXTRA_KEYS, TOWER_FIELDS, TOWER_PRESETS, TOWER_TW, TOWER_LEGACY, LEAGUE_BUFFS, NEIGONG } from './damageCalc'
 
 const STORAGE_KEY = 'damage_calc_v1'
 export const DAMAGE_CALC_STORAGE_KEY = STORAGE_KEY
@@ -21,9 +21,17 @@ const cleanSide = (side, raw) => Object.fromEntries(FIELDS[side].map(([key]) => 
 const cleanKeys = (keys, raw, fallback = {}) => Object.fromEntries(keys.map((key) => [key, num(raw?.[key] ?? fallback[key])]))
 const TOWER_KEYS = TOWER_FIELDS.map((f) => f[0])
 const FOE_EXTRA = ['extraCrit', 'extraDmg', 'extraElem']
+const flags = (keys, raw) => Object.fromEntries(keys.map((key) => [key, raw?.[key] === true]))
+// 防禦塔：格擋、會心抗性還是舊版預設的數字（17670／17668）就換成台服的，自己改過的不動
+const cleanTower = (raw) => {
+  const tower = cleanKeys(TOWER_KEYS, raw, TOWER_PRESETS[0].tower)
+  for (const key of Object.keys(TOWER_LEGACY)) if (tower[key] === TOWER_LEGACY[key]) tower[key] = TOWER_TW[key]
+  return tower
+}
 
 // 一個面板 = 一個角色：attacker／defender 是自己的攻擊欄與防禦欄，extra 是自填的額外加成，
-// foe 是對手（foeSame 為 true 時當成和自己一樣），tower 是防禦塔
+// foe 是對手（foeSame 為 true 時當成和自己一樣），tower 是防禦塔；
+// neigong 是勾選的內功特性，league 是拆塔的聯賽加成，elemWeak 是傷害分頁的元素弱點
 const shape = (raw, base) => {
   const attacker = cleanSide('attacker', raw.attacker), defender = cleanSide('defender', raw.defender)
   const foe = raw.foe && typeof raw.foe === 'object' ? raw.foe : {}
@@ -36,7 +44,10 @@ const shape = (raw, base) => {
       defender: cleanSide('defender', foe.defender || defender),
       extra: cleanKeys(FOE_EXTRA, foe.extra)
     },
-    tower: cleanKeys(TOWER_KEYS, raw.tower, TOWER_PRESETS[0].tower)
+    tower: cleanTower(raw.tower),
+    neigong: flags(NEIGONG.map((g) => g.key), raw.neigong),
+    league: { morale: Math.min(Math.round(num(raw.league?.morale)), 100), ...flags(LEAGUE_BUFFS.map((x) => x[0]), raw.league) },
+    elemWeak: raw.elemWeak === true
   }
 }
 

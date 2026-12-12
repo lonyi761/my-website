@@ -78,11 +78,15 @@
           <div class="dc-fields" :class="{ locked: p.locked }">
             <template v-for="f in p.rows" :key="f.id || f.head">
               <h3 v-if="f.head" :title="f.tip">{{ f.head }}<i v-if="f.tip" class="mdi mdi-help-circle-outline"></i></h3>
+              <label v-else-if="f.check" class="dc-check" :for="f.id">
+                <input :id="f.id" type="checkbox" :checked="f.obj[f.key]" :disabled="p.locked && !f.free" @change="setCheck(f, $event)" />
+                <span>{{ f.label }}<small>{{ f.desc }}</small></span>
+              </label>
               <template v-else>
                 <label :for="f.id">{{ f.label }}<em v-if="f.note === 'note'">只顯示，不計算</em></label>
                 <div class="dc-inp">
-                  <input :id="f.id" type="number" step="any" min="0" inputmode="decimal" :disabled="p.locked" :value="shown(f.obj[f.key], f.type)" @input="setField(f, $event)" @focus="$event.target.select()" />
-                  <span class="dc-unit">{{ f.type === 'pct' ? '%' : '' }}</span>
+                  <input :id="f.id" type="number" :step="f.type === 'int' ? 1 : 'any'" min="0" inputmode="decimal" :disabled="p.locked" :value="shown(f.obj[f.key], f.type)" @input="setField(f, $event)" @focus="$event.target.select()" />
+                  <span class="dc-unit">{{ f.unit || (f.type === 'pct' ? '%' : '') }}</span>
                 </div>
               </template>
             </template>
@@ -138,6 +142,10 @@
         <ul v-if="notes.length" class="dc-notes">
           <li v-for="t in notes" :key="t">{{ t }}</li>
         </ul>
+        <div v-if="yice.length" class="dc-yice">
+          <h3><i class="mdi mdi-swap-horizontal"></i> 弈策制變提醒</h3>
+          <ul><li v-for="t in yice" :key="t">{{ t }}</li></ul>
+        </div>
         <p class="dc-hint">{{ view.gainHint }}</p>
       </section>
 
@@ -146,6 +154,7 @@
         <p class="dc-text"><b>數字去哪裡看：</b>遊戲角色頁的<b>詳細面板</b>（有「基礎／攻擊／防禦」三欄的那一頁）。「我的攻擊」填攻擊欄，「我的防禦」填防禦欄，氣血在基礎欄。攻擊是範圍，請填最小與最大的平均；匯入截圖時會自動取平均。</p>
         <p class="dc-text"><b>匯入圖片：</b>選詳細面板的截圖會自動讀數字，選本站匯出的圖片會還原成面板；也可以直接貼上（Ctrl+V）或把圖片拖進來。面板一頁放不下，<b>截兩張（最上面一張、捲到最底一張）依序匯入</b>就能填滿，每次匯入只會改寫讀到的欄位。截圖只在你的瀏覽器裡讀取，不會上傳。</p>
         <p class="dc-text"><b>四個主軸：</b>「傷害」是我打對手、「坦度」是對手打我，對手預設和我一樣（自己打自己），也可以改成自訂。「拆塔」的防禦塔數字與「奶量」的係數還沒有台服實測，適合拿來比較「堆哪個屬性比較划算」，絕對數字僅供參考。</p>
+        <p class="dc-text"><b>加成來源與聯賽：</b>勾選的內功特性用的是 3.1.1 的數值（覆蓋率不到 100% 的取平均，特效傷害不計），實際數字可能不同。拆塔可以填士氣等級（每級 5%）與破城、戰鼓、沙傀挑戰；這些加成先相加再乘在最後的傷害上，乘法還沒有實測。傷害分頁的「元素弱點」把元素傷害乘 1.5，也還沒有驗證。</p>
         <p class="dc-text"><b>適用範圍：</b>第三賽年（台服 3.1）。不用登入，面板只存在這台電腦的瀏覽器。目前只算面板屬性，內功特性、周天、特技等戰鬥中才生效的增益沒有算進去（可以自己填在「額外加成」），實戰數字通常會再高一些。</p>
       </details>
     </main>
@@ -154,7 +163,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { supabase } from '../utils/supabase'
-import { FIELDS, EXTRA_FIELDS, TOWER_ATK_FIELDS, TOWER_FIELDS, TOWER_PRESETS, HEAL_FIELDS, parts, evaluate, score, ranking, flows } from '../utils/damageCalc'
+import { FIELDS, EXTRA_FIELDS, TOWER_ATK_FIELDS, TOWER_FIELDS, TOWER_PRESETS, HEAL_FIELDS, NEIGONG, LEAGUE_BUFFS, MORALE_STEP, leagueBonus, parts, evaluate, score, ranking, flows } from '../utils/damageCalc'
 import { loadDamageCalc, saveDamageCalc, newBuild, newBuildId, sanitizeBuild, DAMAGE_CALC_STORAGE_KEY, MAX_DAMAGE_BUILDS } from '../utils/damageCalcStore'
 import { buildCardPng, extractBuild, readPanelImage, MAX_IMAGE_BYTES } from '../utils/damageCalcImage'
 import Navbar from '../components/layout/Navbar.vue'
@@ -196,7 +205,11 @@ const pct = (v, d = 2) => (v * 100).toFixed(d) + '%'
 const shown = (v, type) => (type === 'pct' ? +((Number(v) || 0) * 100).toFixed(4) : Number(v) || 0)
 const setField = (f, event) => {
   const raw = Math.max(Number(event.target.value) || 0, 0)
-  f.obj[f.key] = f.type === 'pct' ? raw / 100 : raw
+  f.obj[f.key] = f.type === 'pct' ? raw / 100 : f.type === 'int' ? Math.min(Math.round(raw), 100) : raw
+  build.value.updated_at = new Date().toISOString()
+}
+const setCheck = (f, event) => {
+  f.obj[f.key] = event.target.checked
   build.value.updated_at = new Date().toISOString()
 }
 const barWidth = (v, max) => Math.max(max > 0 ? v / max : 0, 0) * 100 + '%'
@@ -211,23 +224,36 @@ const MODE_LIST = [
 // 各主軸要填的面板。每一列是 { obj, key, label, type }，改數字時直接寫回 obj
 const rowsOf = (obj, list, prefix) => list.map(([key, label, type, note]) => ({ obj, key, label, type, note, id: prefix + key }))
 const EXTRA_TIP = '面板上看不到、戰鬥中才生效的增益，例如金周天的會心率、日月的增傷。不確定就留 0。'
+const NEIGONG_TIP = '內功特性在戰鬥中才生效，面板上看不到。數值是 3.1.1 的收益分析，覆蓋率不到 100% 的取平均，特效傷害不計；實際數字可能不同。'
+const checkRow = (obj, key, label, desc, prefix, more = {}) => ({ check: true, obj, key, label, desc, id: prefix + key, ...more })
 const panels = computed(() => {
   const b = build.value, same = b.foeSame
   const extras = (obj, prefix) => [{ head: '額外加成（選填）', tip: EXTRA_TIP }, ...rowsOf(obj, EXTRA_FIELDS, prefix)]
-  const myAttack = { key: 'myAtk', icon: 'mdi-sword', title: '我的攻擊', sub: '詳細面板的「攻擊」欄', rows: [...rowsOf(b.attacker, FIELDS.attacker, 'a-'), ...extras(b.extra, 'ax-')] }
+  const neigong = (prefix) => [{ head: '加成來源：內功特性（勾選）', tip: NEIGONG_TIP }, ...NEIGONG.map((g) => checkRow(b.neigong, g.key, g.name, g.desc, prefix))]
+  const myAttack = { key: 'myAtk', icon: 'mdi-sword', title: '我的攻擊', sub: '詳細面板的「攻擊」欄', rows: [...rowsOf(b.attacker, FIELDS.attacker, 'a-'), ...extras(b.extra, 'ax-'), ...neigong('ng-')] }
   if (mode.value === 'damage') {
-    return [myAttack, { key: 'foeDef', icon: 'mdi-shield-outline', title: '對手的防禦', sub: '要打的對象', foe: true, locked: same, rows: rowsOf(same ? b.defender : b.foe.defender, FIELDS.defender, 'fd-') }]
+    const weak = [{ head: '元素弱點（選填）' }, checkRow(b, 'elemWeak', '對手有元素弱點', '元素傷害 ×1.5，未驗證', 'fd-', { free: true })]
+    return [myAttack, { key: 'foeDef', icon: 'mdi-shield-outline', title: '對手的防禦', sub: '要打的對象', foe: true, locked: same, rows: [...rowsOf(same ? b.defender : b.foe.defender, FIELDS.defender, 'fd-'), ...weak] }]
   }
   if (mode.value === 'tank') {
     return [
       { key: 'myDef', icon: 'mdi-shield', title: '我的防禦', sub: '詳細面板的「防禦」欄，氣血在「基礎」欄', rows: rowsOf(b.defender, FIELDS.defender, 'd-') },
-      { key: 'foeAtk', icon: 'mdi-sword', title: '對手的攻擊', sub: '打我的人', foe: true, locked: same, rows: [...rowsOf(same ? b.attacker : b.foe.attacker, FIELDS.attacker, 'fa-'), ...extras(same ? b.extra : b.foe.extra, 'fx-')] }
+      { key: 'foeAtk', icon: 'mdi-sword', title: '對手的攻擊', sub: '打我的人', foe: true, locked: same, rows: [...rowsOf(same ? b.attacker : b.foe.attacker, FIELDS.attacker, 'fa-'), ...extras(same ? b.extra : b.foe.extra, 'fx-'), ...(same ? neigong('fng-') : [])] }
     ]
   }
   if (mode.value === 'tower') {
     return [
       { ...myAttack, rows: [{ head: '對建築（面板上沒有，自己填）' }, ...rowsOf(b.extra, TOWER_ATK_FIELDS, 't-'), { head: '詳細面板' }, ...myAttack.rows] },
-      { key: 'tower', icon: 'mdi-chess-rook', title: '防禦塔', sub: '選一座塔，或自己改數字', presets: true, rows: rowsOf(b.tower, TOWER_FIELDS, 'tw-'), hint: '格擋、會心抗性是官方 3.2.4 的參考值；防禦沒有公開數字先放 0；減傷是舊版計算器的參考值。知道實際數字的話可以直接改。' }
+      {
+        key: 'tower', icon: 'mdi-chess-rook', title: '防禦塔', sub: '選一座塔，或自己改數字', presets: true,
+        rows: [
+          ...rowsOf(b.tower, TOWER_FIELDS, 'tw-'),
+          { head: `聯賽加成（目前合計 +${Math.round(leagueBonus(b.league) * 100)}%）`, tip: '各項先相加，再乘在最後的傷害上；乘法還沒有實測。' },
+          { obj: b.league, key: 'morale', label: `士氣等級（每級 ${MORALE_STEP * 100}%）`, type: 'int', unit: '級', id: 'lg-morale' },
+          ...LEAGUE_BUFFS.map(([key, label, , text]) => checkRow(b.league, key, label, '傷害 +' + text, 'lg-'))
+        ],
+        hint: '格擋 6691、會心抗性 6494 是台服 3.1.1 初期箭塔的數字（係數用第二賽年年末）；防禦沒有公開數字先放 0；減傷是舊版計算器的參考值。知道實際數字的話可以直接改。'
+      }
     ]
   }
   return [{
@@ -312,6 +338,15 @@ const notes = computed(() => {
   if (r.remainShield === 0 && d.shield > 0) list.push('破盾已經打穿對方氣盾，再堆破盾沒有用。')
   if (r.atkPool <= 0) list.push('攻擊加克制還抵不過對方的抵禦與氣盾，攻擊的部分幾乎打不出傷害，只剩元素傷害。')
   if (!a.atk) list.push('攻擊是 0，請先填「我的攻擊」。')
+  return list
+})
+
+// 弈策制變：會心率超過 65% 的部分轉成攻擊或元素攻擊（本頁沒有算轉換）；命中溢出、會心太低時提醒
+const yice = computed(() => {
+  const r = result.value, m = mode.value, list = []
+  if (m !== 'damage' && m !== 'tower') return list
+  if (r.hitOverflow > 0) list.push(`命中已溢出約 ${fmt(r.hitOverflow)} 點：命中率已經 100%，多的命中不會再增加傷害，可以考慮換成其他屬性。`)
+  if (r.critRate < 0.65) list.push(`會心率只有 ${pct(r.critRate, 1)}，還不到弈策制變的 65%：會心沒有溢出，不會轉成攻擊或元素攻擊，堆會心仍然有用。`)
   return list
 })
 
@@ -564,7 +599,14 @@ onBeforeUnmount(() => {
 .dc-prio li.top .dc-bar span { opacity: 1; }
 .dc-notes { margin: 14px 0 0; padding: 10px 14px 10px 30px; border-radius: 9px; background: var(--c-warn-soft-2); border: 1px solid var(--c-warn-border); color: var(--c-warn-text); line-height: 1.7; }
 .dc-help summary { cursor: pointer; font-weight: 600; color: var(--c-text-2); }
-
+.dc-yice { margin-top: 10px; padding: 10px 14px; border-radius: 9px; background: var(--c-primary-soft); border: 1px solid var(--c-primary-border); color: var(--c-primary-text); line-height: 1.7; }
+.dc-yice h3 { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 4px; }
+.dc-yice ul { margin: 4px 0 0; padding-left: 18px; }
+.dc-check { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; color: var(--c-text-2); cursor: pointer; }
+.dc-check input { margin: 3px 0 0; flex: none; width: 15px; height: 15px; accent-color: var(--dc-a); cursor: pointer; }
+.dc-check input:disabled { cursor: not-allowed; }
+.dc-check > span { display: grid; min-width: 0; }
+.dc-check small { font-size: 12px; color: var(--c-muted); }
 /* 截圖核對 */
 .dc-scan { margin-bottom: 14px; border-color: #3b82f6; }
 .dc-scan h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 12px; }

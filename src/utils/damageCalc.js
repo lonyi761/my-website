@@ -2,6 +2,8 @@
 // 公式出自折字為安《79PVP计算器 3.1.3》，已和該表逐格對過答案，並用台服實測（旋風腿有／無武器、周天真實傷害）確認係數適用。
 // 只算面板屬性：內功特性、周天、特技等戰鬥中才生效的增益不在內。
 
+const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+
 export const COEF = { def: 62648, elem: 15650, hit: 35232, crit: 8988, pvp: 0.6, skillBase: 3780, skillRate: 1 }
 
 // 欄位定義：輸入框、存檔、匯入匯出都由這份清單產生。順序照遊戲「詳細面板」由上到下。
@@ -30,14 +32,34 @@ export const TOWER_FIELDS = [
   ['def', '防禦'], ['block', '格擋'], ['critRes', '會心抗性'], ['critDef', '會心防禦', 'pct'], ['shield', '氣盾'], ['elemRes', '元素抗性'],
   ['resist', '建築抵禦'], ['resistPct', '建築抵禦百分比', 'pct'], ['dmgRed', '傷害減免', 'pct'], ['schoolShare', '流派克制對塔生效比例', 'pct']
 ]
-// 防禦塔：格擋、會心抗性取官方 3.2.4 的參考值；防禦沒有公開數字先放 0。
+// 防禦塔：格擋、會心抗性取台服 3.1.1 初期箭塔的數字（係數用第二賽年年末）；防禦沒有公開數字先放 0。
 // 減傷是 2.x 計算器（風搖箏）的參考值，第三賽年尚未實測。流派克制對塔只生效 40% 出自官方 4.1 更新說明（「由 40% 改為 100%」）。
-const TOWER_BASE = { def: 0, block: 17670, critRes: 17668, critDef: 0, shield: 0, elemRes: 0, resist: 0, resistPct: 0, schoolShare: 0.4 }
+export const TOWER_TW = { block: 6691, critRes: 6494 }
+// 舊版預設的 3.2.4 數字：舊存檔若還是這兩個數字，讀取時換成台服的
+export const TOWER_LEGACY = { block: 17670, critRes: 17668 }
+const TOWER_BASE = { def: 0, ...TOWER_TW, critDef: 0, shield: 0, elemRes: 0, resist: 0, resistPct: 0, schoolShare: 0.4 }
 export const TOWER_PRESETS = [
   { name: '一塔', tower: { ...TOWER_BASE, dmgRed: 0.5 } },
   { name: '二塔', tower: { ...TOWER_BASE, dmgRed: 0.7 } },
   { name: '高地塔', tower: { ...TOWER_BASE, dmgRed: 0.75 } }
 ]
+// 聯賽加成（只用在拆塔）：士氣每級 5%，其餘勾選。各項相加後乘在最後的傷害上（乘區未實測）
+export const MORALE_STEP = 0.05
+export const LEAGUE_BUFFS = [['pocheng', '破城', 0.12, '12%'], ['zhangu', '戰鼓', 0.16, '16%'], ['shakui', '沙傀挑戰', 0.07, '5%＋2%']]
+export const leagueBonus = (lg = {}) => n(lg.morale) * MORALE_STEP + LEAGUE_BUFFS.reduce((sum, [key, , v]) => sum + (lg[key] ? v : 0), 0)
+
+// 內功特性（勾選才算），數值是 3.1.1 的收益分析；覆蓋率不到 100% 的取平均，特效傷害（另外一筆傷害）不計
+export const NEIGONG = [
+  { key: 'poxiao', name: '破霄摧星', desc: '會心 +1800（覆蓋率 66%，平均 +1188）', apply: (a) => ({ crit: n(a.crit) + 1188 }) },
+  { key: 'fengxu', name: '逢虛', desc: '增傷 +2%、攻擊 +1000、元素攻擊 +640', apply: (a) => ({ extraDmg: n(a.extraDmg) + 0.02, atk: n(a.atk) + 1000, elem: n(a.elem) + 640 }) },
+  { key: 'jichuan', name: '汲川', desc: '會心 +7%（最多 1000）、入戰會心傷害 +12%（覆蓋率 60%）', apply: (a) => ({ crit: n(a.crit) + Math.min(n(a.crit) * 0.07, 1000), critDmg: n(a.critDmg) + 0.072 }) },
+  { key: 'fanling', name: '梵鈴訣', desc: '技能增強百分比 +4%', apply: (a) => ({ skillPct: n(a.skillPct) + 0.04 }) }
+]
+export const applyNeigong = (a, ng = {}) => NEIGONG.reduce((x, g) => (ng[g.key] ? { ...x, ...g.apply(x) } : x), a)
+
+// 元素弱點（只用在傷害）：元素傷害 ×1.5，未驗證
+export const ELEM_WEAK = 1.5
+
 // 奶量：算式結構照 2.2.1 計算器（風搖箏），係數依第三賽年的比例換算，尚未用台服實測驗證
 export const HEAL = { atkRate: 0.6, base: 3780, crit: 18500 }
 
@@ -47,7 +69,8 @@ export const SAMPLE = {
   defender: { def: 38162, block: 7452, critRes: 9443, critDef: 0.24, shield: 12165, elemRes: 7278, resist: 19662, resistPct: 0.42, dmgRed: 0.11, skillResist: 1080, skillResistPct: 0.05, skillDmgRed: 0, jiqiao: 2709, hp: 1248426 }
 }
 
-const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+// 命中比格擋多出這麼多時命中率剛好 100%，再多就是溢出
+export const HIT_FULL_AT = (coef = COEF) => 5 * coef.hit / 138
 
 // 回傳技能倍率 100% 時的傷害與各項中間值
 export function calcDamage(attacker, defender, coef = COEF) {
@@ -65,8 +88,11 @@ export function calcDamage(attacker, defender, coef = COEF) {
 
   // 額外增傷和對方的傷害減免在同一個乘區，直接相抵
   const physical = (coef.skillBase + coef.skillRate * atkPool) * (1 - defReduce) * (1 + n(a.extraDmg) - n(d.dmgRed))
-  const elemental = (1 + n(a.extraDmg) - n(d.dmgRed)) * (1 + n(a.extraElem)) * n(a.elem) * coef.skillRate * (1 - elemReduce)
-  const base = coef.pvp * (physical + elemental) * (1 + n(a.kezhiPct) - n(d.resistPct)) * (1 + n(a.skillPct) - n(d.skillResistPct))
+  // 元素弱點的倍數（沒給就是 1）
+  const elemMul = n(a.elemMul) > 0 ? n(a.elemMul) : 1
+  const elemental = (1 + n(a.extraDmg) - n(d.dmgRed)) * (1 + n(a.extraElem)) * n(a.elem) * coef.skillRate * (1 - elemReduce) * elemMul
+  // 聯賽加成（拆塔）乘在最後
+  const base = coef.pvp * (physical + elemental) * (1 + n(a.kezhiPct) - n(d.resistPct)) * (1 + n(a.skillPct) - n(d.skillResistPct)) * (1 + n(a.leagueDmg))
 
   const remainHit = n(a.hit) - n(d.block)
   // 命中遠低於格擋時保底 20%（舊版計算器的下限，第三賽年未另外實測）
@@ -83,7 +109,7 @@ export function calcDamage(attacker, defender, coef = COEF) {
     expected, base, critHit: base * (1 + critBonus), blocked: base * 0.5,
     shareBlocked: expected > 0 ? 0.5 * base * (1 - hitRate) / expected : 0,
     shareCrit: expected > 0 ? base * hitRate * critRate * (1 + critBonus) / expected : 0,
-    hitRate, critRate, critBonus, critFloored: rawCritBonus < 0.5,
+    hitRate, critRate, critBonus, critFloored: rawCritBonus < 0.5, hitOverflow: Math.max(remainHit - HIT_FULL_AT(coef), 0),
     remainDef, defReduce, remainShield, elemReduce, atkPool,
     elemShare: physical + elemental > 0 ? elemental / (physical + elemental) : 0,
     hitsToKill: n(d.hp) > 0 && expected > 0 ? n(d.hp) / expected : null
@@ -99,15 +125,17 @@ export function calcHeal(a, coef = HEAL) {
 }
 
 // ---- 四個主軸共用：傷害 damage／坦度 tank／拆塔 tower／奶量 heal ----
-// build：{ attacker, defender, extra, foeSame, foe: { attacker, defender, extra }, tower }
+// build：{ attacker, defender, extra, neigong, foeSame, foe: { attacker, defender, extra }, tower, league, elemWeak }
 // 回傳這個主軸「誰打誰」：A 是出手的一方，D 是挨打的一方
 export function parts(mode, b) {
-  const mine = { ...b.attacker, ...b.extra }
+  const raw = { ...b.attacker, ...b.extra }
+  if (mode === 'heal') return { A: raw, D: b.defender }
+  const mine = applyNeigong(raw, b.neigong)
   const foeAtk = b.foeSame ? mine : { ...b.foe.attacker, ...b.foe.extra }
   const foeDef = b.foeSame ? b.defender : b.foe.defender
   if (mode === 'tank') return { A: foeAtk, D: b.defender }
-  if (mode === 'tower') return { A: mine, D: b.tower }
-  return { A: mine, D: foeDef }
+  if (mode === 'tower') return { A: { ...mine, leagueDmg: leagueBonus(b.league) }, D: b.tower }
+  return { A: b.elemWeak ? { ...mine, elemMul: ELEM_WEAK } : mine, D: foeDef }
 }
 export function evaluate(mode, { A, D }) {
   if (mode === 'heal') return calcHeal(A)
