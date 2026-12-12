@@ -22,7 +22,7 @@ const cleanKeys = (keys, raw, fallback = {}) => Object.fromEntries(keys.map((key
 const TOWER_KEYS = TOWER_FIELDS.map((f) => f[0])
 const FOE_EXTRA = ['extraCrit', 'extraDmg', 'extraElem']
 const flags = (keys, raw) => Object.fromEntries(keys.map((key) => [key, raw?.[key] === true]))
-// 防禦塔：格擋、會心抗性還是舊版預設的陸服數字就換成台服的，自己改過的不動
+// 防禦塔：格擋、會心抗性還是舊版預設的數字（17670／17668）就換成台服的，自己改過的不動
 const cleanTower = (raw) => {
   const tower = cleanKeys(TOWER_KEYS, raw, TOWER_PRESETS[0].tower)
   for (const key of Object.keys(TOWER_LEGACY)) if (tower[key] === TOWER_LEGACY[key]) tower[key] = TOWER_TW[key]

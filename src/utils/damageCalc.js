@@ -35,7 +35,7 @@ export const TOWER_FIELDS = [
 // 防禦塔：格擋、會心抗性取台服 3.1.1 初期箭塔的數字（係數用第二賽年年末）；防禦沒有公開數字先放 0。
 // 減傷是 2.x 計算器（風搖箏）的參考值，第三賽年尚未實測。流派克制對塔只生效 40% 出自官方 4.1 更新說明（「由 40% 改為 100%」）。
 export const TOWER_TW = { block: 6691, critRes: 6494 }
-// 舊版預設的陸服 3.2.4 數字：舊存檔若還是這兩個數字，讀取時換成台服的
+// 舊版預設的 3.2.4 數字：舊存檔若還是這兩個數字，讀取時換成台服的
 export const TOWER_LEGACY = { block: 17670, critRes: 17668 }
 const TOWER_BASE = { def: 0, ...TOWER_TW, critDef: 0, shield: 0, elemRes: 0, resist: 0, resistPct: 0, schoolShare: 0.4 }
 export const TOWER_PRESETS = [
@@ -48,7 +48,7 @@ export const MORALE_STEP = 0.05
 export const LEAGUE_BUFFS = [['pocheng', '破城', 0.12, '12%'], ['zhangu', '戰鼓', 0.16, '16%'], ['shakui', '沙傀挑戰', 0.07, '5%＋2%']]
 export const leagueBonus = (lg = {}) => n(lg.morale) * MORALE_STEP + LEAGUE_BUFFS.reduce((sum, [key, , v]) => sum + (lg[key] ? v : 0), 0)
 
-// 內功特性（勾選才算），數值是陸服 3.1.1 的收益分析；覆蓋率不到 100% 的取平均，特效傷害（另外一筆傷害）不計
+// 內功特性（勾選才算），數值是 3.1.1 的收益分析；覆蓋率不到 100% 的取平均，特效傷害（另外一筆傷害）不計
 export const NEIGONG = [
   { key: 'poxiao', name: '破霄摧星', desc: '會心 +1800（覆蓋率 66%，平均 +1188）', apply: (a) => ({ crit: n(a.crit) + 1188 }) },
   { key: 'fengxu', name: '逢虛', desc: '增傷 +2%、攻擊 +1000、元素攻擊 +640', apply: (a) => ({ extraDmg: n(a.extraDmg) + 0.02, atk: n(a.atk) + 1000, elem: n(a.elem) + 640 }) },

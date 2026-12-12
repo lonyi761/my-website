@@ -80,7 +80,7 @@
               <h3 v-if="f.head" :title="f.tip">{{ f.head }}<i v-if="f.tip" class="mdi mdi-help-circle-outline"></i></h3>
               <label v-else-if="f.check" class="dc-check" :for="f.id">
                 <input :id="f.id" type="checkbox" :checked="f.obj[f.key]" :disabled="p.locked && !f.free" @change="setCheck(f, $event)" />
-                <span><span>{{ f.label }}<b v-if="f.tag" class="dc-tag">{{ f.tag }}</b></span><small>{{ f.desc }}</small></span>
+                <span>{{ f.label }}<small>{{ f.desc }}</small></span>
               </label>
               <template v-else>
                 <label :for="f.id">{{ f.label }}<em v-if="f.note === 'note'">只顯示，不計算</em></label>
@@ -154,7 +154,7 @@
         <p class="dc-text"><b>數字去哪裡看：</b>遊戲角色頁的<b>詳細面板</b>（有「基礎／攻擊／防禦」三欄的那一頁）。「我的攻擊」填攻擊欄，「我的防禦」填防禦欄，氣血在基礎欄。攻擊是範圍，請填最小與最大的平均；匯入截圖時會自動取平均。</p>
         <p class="dc-text"><b>匯入圖片：</b>選詳細面板的截圖會自動讀數字，選本站匯出的圖片會還原成面板；也可以直接貼上（Ctrl+V）或把圖片拖進來。面板一頁放不下，<b>截兩張（最上面一張、捲到最底一張）依序匯入</b>就能填滿，每次匯入只會改寫讀到的欄位。截圖只在你的瀏覽器裡讀取，不會上傳。</p>
         <p class="dc-text"><b>四個主軸：</b>「傷害」是我打對手、「坦度」是對手打我，對手預設和我一樣（自己打自己），也可以改成自訂。「拆塔」的防禦塔數字與「奶量」的係數還沒有台服實測，適合拿來比較「堆哪個屬性比較划算」，絕對數字僅供參考。</p>
-        <p class="dc-text"><b>加成來源與聯賽：</b>勾選的內功特性用的是陸服 3.1.1 的數值（覆蓋率不到 100% 的取平均，特效傷害不計），台服可能不同。拆塔可以填士氣等級（每級 5%）與破城、戰鼓、沙傀挑戰；這些加成先相加再乘在最後的傷害上，乘法還沒有實測。傷害分頁的「元素弱點」把元素傷害乘 1.5，也還沒有驗證。</p>
+        <p class="dc-text"><b>加成來源與聯賽：</b>勾選的內功特性用的是 3.1.1 的數值（覆蓋率不到 100% 的取平均，特效傷害不計），實際數字可能不同。拆塔可以填士氣等級（每級 5%）與破城、戰鼓、沙傀挑戰；這些加成先相加再乘在最後的傷害上，乘法還沒有實測。傷害分頁的「元素弱點」把元素傷害乘 1.5，也還沒有驗證。</p>
         <p class="dc-text"><b>適用範圍：</b>第三賽年（台服 3.1）。不用登入，面板只存在這台電腦的瀏覽器。目前只算面板屬性，內功特性、周天、特技等戰鬥中才生效的增益沒有算進去（可以自己填在「額外加成」），實戰數字通常會再高一些。</p>
       </details>
     </main>
@@ -224,12 +224,12 @@ const MODE_LIST = [
 // 各主軸要填的面板。每一列是 { obj, key, label, type }，改數字時直接寫回 obj
 const rowsOf = (obj, list, prefix) => list.map(([key, label, type, note]) => ({ obj, key, label, type, note, id: prefix + key }))
 const EXTRA_TIP = '面板上看不到、戰鬥中才生效的增益，例如金周天的會心率、日月的增傷。不確定就留 0。'
-const NEIGONG_TIP = '內功特性在戰鬥中才生效，面板上看不到。數值是陸服 3.1.1 的收益分析，覆蓋率不到 100% 的取平均，特效傷害不計；台服可能不同。'
+const NEIGONG_TIP = '內功特性在戰鬥中才生效，面板上看不到。數值是 3.1.1 的收益分析，覆蓋率不到 100% 的取平均，特效傷害不計；實際數字可能不同。'
 const checkRow = (obj, key, label, desc, prefix, more = {}) => ({ check: true, obj, key, label, desc, id: prefix + key, ...more })
 const panels = computed(() => {
   const b = build.value, same = b.foeSame
   const extras = (obj, prefix) => [{ head: '額外加成（選填）', tip: EXTRA_TIP }, ...rowsOf(obj, EXTRA_FIELDS, prefix)]
-  const neigong = (prefix) => [{ head: '加成來源：內功特性（勾選）', tip: NEIGONG_TIP }, ...NEIGONG.map((g) => checkRow(b.neigong, g.key, g.name, g.desc, prefix, { tag: '陸服' }))]
+  const neigong = (prefix) => [{ head: '加成來源：內功特性（勾選）', tip: NEIGONG_TIP }, ...NEIGONG.map((g) => checkRow(b.neigong, g.key, g.name, g.desc, prefix))]
   const myAttack = { key: 'myAtk', icon: 'mdi-sword', title: '我的攻擊', sub: '詳細面板的「攻擊」欄', rows: [...rowsOf(b.attacker, FIELDS.attacker, 'a-'), ...extras(b.extra, 'ax-'), ...neigong('ng-')] }
   if (mode.value === 'damage') {
     const weak = [{ head: '元素弱點（選填）' }, checkRow(b, 'elemWeak', '對手有元素弱點', '元素傷害 ×1.5，未驗證', 'fd-', { free: true })]
@@ -607,8 +607,6 @@ onBeforeUnmount(() => {
 .dc-check input:disabled { cursor: not-allowed; }
 .dc-check > span { display: grid; min-width: 0; }
 .dc-check small { font-size: 12px; color: var(--c-muted); }
-.dc-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: 1px; background: var(--c-warn-soft-2); color: var(--c-warn-text); border: 1px solid var(--c-warn-border); }
-
 /* 截圖核對 */
 .dc-scan { margin-bottom: 14px; border-color: #3b82f6; }
 .dc-scan h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 12px; }
