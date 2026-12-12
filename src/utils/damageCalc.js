@@ -1,4 +1,4 @@
-// 逆水寒手遊 PVP 傷害計算（第三賽年，台服 3.1）
+// 逆水寒手遊 傷害／坦度／拆塔／奶量 計算（第三賽年，台服 3.1）
 // 公式出自折字為安《79PVP计算器 3.1.3》，已和該表逐格對過答案，並用台服實測（旋風腿有／無武器、周天真實傷害）確認係數適用。
 // 只算面板屬性：內功特性、周天、特技等戰鬥中才生效的增益不在內。
 
@@ -19,6 +19,27 @@ export const FIELDS = {
     ['jiqiao', '技巧克制'], ['hp', '氣血']
   ]
 }
+
+// 額外加成：面板上看不到、戰鬥中才生效的增益（金周天的會心率、日月的增傷…），選填，預設 0
+export const EXTRA_FIELDS = [['extraCrit', '額外會心率', 'pct'], ['extraDmg', '額外增傷', 'pct'], ['extraElem', '額外元素增傷', 'pct']]
+// 拆塔、奶量才用到的自填欄位（詳細面板上沒有）
+export const TOWER_ATK_FIELDS = [['towerKezhi', '建築克制'], ['towerKezhiPct', '建築克制百分比', 'pct']]
+export const HEAL_FIELDS = [['atk', '攻擊'], ['healPower', '治療強度'], ['crit', '會心'], ['critDmg', '會心傷害', 'pct'], ['skillFlat', '技能增強'], ['skillPct', '技能增強百分比', 'pct'], ['extraCrit', '額外會心率', 'pct']]
+export const EXTRA_KEYS = ['extraCrit', 'extraDmg', 'extraElem', 'healPower', 'towerKezhi', 'towerKezhiPct']
+export const TOWER_FIELDS = [
+  ['def', '防禦'], ['block', '格擋'], ['critRes', '會心抗性'], ['critDef', '會心防禦', 'pct'], ['shield', '氣盾'], ['elemRes', '元素抗性'],
+  ['resist', '建築抵禦'], ['resistPct', '建築抵禦百分比', 'pct'], ['dmgRed', '傷害減免', 'pct'], ['schoolShare', '流派克制對塔生效比例', 'pct']
+]
+// 防禦塔：格擋、會心抗性取官方 3.2.4 的參考值；防禦沒有公開數字先放 0。
+// 減傷是 2.x 計算器（風搖箏）的參考值，第三賽年尚未實測。流派克制對塔只生效 40% 出自官方 4.1 更新說明（「由 40% 改為 100%」）。
+const TOWER_BASE = { def: 0, block: 17670, critRes: 17668, critDef: 0, shield: 0, elemRes: 0, resist: 0, resistPct: 0, schoolShare: 0.4 }
+export const TOWER_PRESETS = [
+  { name: '一塔', tower: { ...TOWER_BASE, dmgRed: 0.5 } },
+  { name: '二塔', tower: { ...TOWER_BASE, dmgRed: 0.7 } },
+  { name: '高地塔', tower: { ...TOWER_BASE, dmgRed: 0.75 } }
+]
+// 奶量：算式結構照 2.2.1 計算器（風搖箏），係數依第三賽年的比例換算，尚未用台服實測驗證
+export const HEAL = { atkRate: 0.6, base: 3780, crit: 18500 }
 
 // 範例面板（鐵衣 PVP 坦傷），攻擊方與受擊方是同一個角色。數字照遊戲「詳細面板」：攻擊取範圍的平均，防禦、格擋、會心抗性是整體值
 export const SAMPLE = {
@@ -42,14 +63,16 @@ export function calcDamage(attacker, defender, coef = COEF) {
   const jiqiao = n(a.jiqiao) > n(d.jiqiao) ? n(a.jiqiao) - n(d.jiqiao) : 0
   const atkPool = n(a.atk) - n(d.resist) + n(a.kezhi) + n(a.skillFlat) - remainShield - n(d.skillResist) + jiqiao
 
-  const physical = (coef.skillBase + coef.skillRate * atkPool) * (1 - defReduce) * (1 - n(d.dmgRed))
-  const elemental = (1 - n(d.dmgRed)) * n(a.elem) * coef.skillRate * (1 - elemReduce)
+  // 額外增傷和對方的傷害減免在同一個乘區，直接相抵
+  const physical = (coef.skillBase + coef.skillRate * atkPool) * (1 - defReduce) * (1 + n(a.extraDmg) - n(d.dmgRed))
+  const elemental = (1 + n(a.extraDmg) - n(d.dmgRed)) * (1 + n(a.extraElem)) * n(a.elem) * coef.skillRate * (1 - elemReduce)
   const base = coef.pvp * (physical + elemental) * (1 + n(a.kezhiPct) - n(d.resistPct)) * (1 + n(a.skillPct) - n(d.skillResistPct))
 
   const remainHit = n(a.hit) - n(d.block)
-  const hitRate = Math.min((143 * remainHit / (remainHit + coef.hit) + 95) / 100, 1)
+  // 命中遠低於格擋時保底 20%（舊版計算器的下限，第三賽年未另外實測）
+  const hitRate = remainHit <= -coef.hit ? 0.2 : Math.min(Math.max((143 * remainHit / (remainHit + coef.hit) + 95) / 100, 0.2), 1)
   const remainCrit = n(a.crit) - n(d.critRes)
-  const critRate = Math.min(Math.max(1.15 * remainCrit / (remainCrit + coef.crit), 0.05), 1)
+  const critRate = Math.min(Math.max(1.15 * remainCrit / (remainCrit + coef.crit) + n(a.extraCrit), 0.05), 1)
   // 會心傷害照面板填（例如 158%）：扣掉 100% 再減對方會心防禦，保底 150%
   const rawCritBonus = n(a.critDmg) - 1 - n(d.critDef)
   const critBonus = Math.max(rawCritBonus, 0.5)
@@ -57,7 +80,9 @@ export function calcDamage(attacker, defender, coef = COEF) {
   const expected = base * hitRate * (1 + critBonus * critRate) + 0.5 * base * (1 - hitRate)
 
   return {
-    expected, base, critHit: base * (1 + critBonus),
+    expected, base, critHit: base * (1 + critBonus), blocked: base * 0.5,
+    shareBlocked: expected > 0 ? 0.5 * base * (1 - hitRate) / expected : 0,
+    shareCrit: expected > 0 ? base * hitRate * critRate * (1 + critBonus) / expected : 0,
     hitRate, critRate, critBonus, critFloored: rawCritBonus < 0.5,
     remainDef, defReduce, remainShield, elemReduce, atkPool,
     elemShare: physical + elemental > 0 ? elemental / (physical + elemental) : 0,
@@ -65,28 +90,81 @@ export function calcDamage(attacker, defender, coef = COEF) {
   }
 }
 
-// 某個攻擊方屬性增加 delta 後，期望傷害提升的比例
-export function gain(attacker, defender, key, delta) {
-  const before = calcDamage(attacker, defender).expected
-  const after = calcDamage({ ...attacker, [key]: n(attacker[key]) + delta }, defender).expected
-  return before > 0 ? after / before - 1 : 0
+// 期望治療量（技能倍率 100%）
+export function calcHeal(a, coef = HEAL) {
+  const base = ((n(a.atk) + n(a.skillFlat)) * coef.atkRate + n(a.healPower) + coef.base) * (1 + n(a.skillPct))
+  const critRate = Math.min(Math.max(n(a.crit) / (n(a.crit) + coef.crit) + n(a.extraCrit), 0), 1)
+  const critBonus = Math.max(n(a.critDmg) - 1, 0) / 2
+  return { expected: base * (1 + critBonus * critRate), base, critHit: base * (1 + critBonus), critRate, critBonus }
 }
 
-// 一條內功詞條大約給多少屬性：比較「哪個屬性比較值得堆」時，各屬性都加一條的量才公平。
-// 破防、元素攻擊取自台服 +25 內功；其餘暫用陸服計算器的數字，之後有台服樣本再校正。
-export const GAIN_UNITS = { atk: 564, pofang: 991, elem: 302, ignoreElem: 503, kezhi: 403, podun: 438, crit: 287, hit: 242 }
-export const GAIN_LABELS = { atk: '攻擊', pofang: '破防', elem: '元素攻擊', ignoreElem: '忽視元素抗性', kezhi: '流派克制', podun: '破盾', crit: '會心', hit: '命中' }
+// ---- 四個主軸共用：傷害 damage／坦度 tank／拆塔 tower／奶量 heal ----
+// build：{ attacker, defender, extra, foeSame, foe: { attacker, defender, extra }, tower }
+// 回傳這個主軸「誰打誰」：A 是出手的一方，D 是挨打的一方
+export function parts(mode, b) {
+  const mine = { ...b.attacker, ...b.extra }
+  const foeAtk = b.foeSame ? mine : { ...b.foe.attacker, ...b.foe.extra }
+  const foeDef = b.foeSame ? b.defender : b.foe.defender
+  if (mode === 'tank') return { A: foeAtk, D: b.defender }
+  if (mode === 'tower') return { A: mine, D: b.tower }
+  return { A: mine, D: foeDef }
+}
+export function evaluate(mode, { A, D }) {
+  if (mode === 'heal') return calcHeal(A)
+  if (mode !== 'tower') return calcDamage(A, D)
+  const share = n(D.schoolShare)
+  return calcDamage({ ...A, kezhi: n(A.towerKezhi) + n(A.kezhi) * share, kezhiPct: n(A.towerKezhiPct) + n(A.kezhiPct) * share }, D)
+}
+// 拿來比大小的分數：坦度看「撐得住幾下」，其餘看期望值
+export function score(mode, p) {
+  const r = evaluate(mode, p)
+  if (mode !== 'tank') return r.expected
+  return r.expected > 0 ? (n(p.D.hp) || 1) / r.expected : 0
+}
+
+// 「加一點」的量。攻擊類用一條內功詞條的量（破防、元素攻擊取自台服 +25 內功，其餘暫用陸服計算器的數字）；
+// 五維換算是第三賽年的：力量或氣海 1 點 = 4.65 攻擊 + 2 破防，身法 1 點 = 0.83 命中 + 1.6 會心。
+// 防禦類沒有台服詞條的數字，先一律用 500 點。
+const A = (label, add, text) => ({ on: 'A', label, add, text })
+const D = (label, add, text) => ({ on: 'D', label, add, text })
+const ATK_GAINS = [
+  A('攻擊', { atk: 564 }), A('破防', { pofang: 991 }), A('元素攻擊', { elem: 302 }), A('忽視元素抗性', { ignoreElem: 503 }), A('流派克制', { kezhi: 403 }),
+  A('破盾', { podun: 438 }), A('會心', { crit: 287 }), A('命中', { hit: 242 }), A('技巧克制', { jiqiao: 100 }), A('技能增強', { skillFlat: 100 }),
+  A('會心傷害', { critDmg: 0.01 }, '+1%'), A('流派克制百分比', { kezhiPct: 0.01 }, '+1%'), A('技能增強百分比', { skillPct: 0.01 }, '+1%'),
+  A('力量／氣海', { atk: 465, pofang: 200 }, '+100 點'), A('身法', { hit: 83, crit: 160 }, '+100 點')
+]
+export const GAINS = {
+  damage: ATK_GAINS,
+  tower: [...ATK_GAINS, A('建築克制', { towerKezhi: 403 }), A('建築克制百分比', { towerKezhiPct: 0.01 }, '+1%')],
+  tank: [
+    D('防禦', { def: 500 }), D('格擋', { block: 500 }), D('會心抗性', { critRes: 500 }), D('氣盾', { shield: 500 }), D('元素抗性', { elemRes: 500 }),
+    D('流派抵禦', { resist: 500 }), D('技能減免', { skillResist: 500 }), D('技巧克制', { jiqiao: 500 }), D('氣血', { hp: 10000 }),
+    D('會心防禦', { critDef: 0.01 }, '+1%'), D('流派抵禦百分比', { resistPct: 0.01 }, '+1%'), D('傷害減免', { dmgRed: 0.01 }, '+1%'), D('技能減免百分比', { skillResistPct: 0.01 }, '+1%')
+  ],
+  heal: [
+    A('攻擊', { atk: 564 }), A('治療強度', { healPower: 300 }), A('會心', { crit: 287 }), A('技能增強', { skillFlat: 100 }),
+    A('會心傷害', { critDmg: 0.01 }, '+1%'), A('技能增強百分比', { skillPct: 0.01 }, '+1%')
+  ]
+}
+
+// 每一項各加一點之後，分數提升多少（由高到低）
+export function ranking(mode, p) {
+  const before = score(mode, p)
+  return GAINS[mode].map((item) => {
+    const q = { A: { ...p.A }, D: { ...p.D } }
+    for (const [key, delta] of Object.entries(item.add)) q[item.on][key] = n(q[item.on][key]) + delta
+    const text = item.text || '+' + Object.values(item.add)[0].toLocaleString('en-US')
+    return { label: item.label, text, gain: before > 0 ? score(mode, q) / before - 1 : 0 }
+  }).sort((x, y) => y.gain - x.gain)
+}
 
 const FLOWS = [
-  { name: '元素流', stats: ['elem', 'ignoreElem'] },
-  { name: '攻破流', stats: ['atk', 'pofang'] },
-  { name: '攻克流', stats: ['atk', 'kezhi'] }
+  { name: '元素流', stats: ['元素攻擊', '忽視元素抗性'] },
+  { name: '攻破流', stats: ['攻擊', '破防'] },
+  { name: '攻克流', stats: ['攻擊', '流派克制'] }
 ]
-
-// 各屬性加一條詞條後誰提升最多，並判斷建議流派
-export function recommend(attacker, defender) {
-  const g = Object.fromEntries(Object.keys(GAIN_UNITS).map((k) => [k, gain(attacker, defender, k, GAIN_UNITS[k])]))
-  const ranking = Object.keys(g).map((key) => ({ key, label: GAIN_LABELS[key], unit: GAIN_UNITS[key], gain: g[key] })).sort((x, y) => y.gain - x.gain)
-  const flows = FLOWS.map((f) => ({ ...f, score: f.stats.reduce((sum, k) => sum + g[k], 0) })).sort((x, y) => y.score - x.score)
-  return { ranking, flows }
+// 依排行判斷建議流派（只用在傷害）
+export function flows(rows) {
+  const g = Object.fromEntries(rows.map((x) => [x.label, x.gain]))
+  return FLOWS.map((f) => ({ ...f, score: f.stats.reduce((sum, k) => sum + (g[k] || 0), 0) })).sort((x, y) => y.score - x.score)
 }
