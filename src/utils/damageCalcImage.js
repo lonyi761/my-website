@@ -127,7 +127,7 @@ const fitText = (ctx, text, maxWidth) => {
   return t + '…'
 }
 
-// summary：{ headline: '7,756', stats: [['命中率', '95.0%'], ...], flow: '攻克流' }
+// summary：{ label: '期望傷害（技能倍率 100%）', headline: '7,756', stats: [['命中率', '95.0%'], ...], flow: '攻克流' }
 export function drawBuildCard(build, summary) {
   const W = 900, PAD = 28, ROW = 27, GAP = 16, SCALE = 2
   const colW = (W - PAD * 2 - GAP) / 2
@@ -151,7 +151,7 @@ export function drawBuildCard(build, summary) {
   // 結果列
   const ry = 94, rh = 98
   ctx.fillStyle = COLOR.panel; roundRect(ctx, PAD, ry, W - PAD * 2, rh, 12); ctx.fill()
-  ctx.fillStyle = COLOR.muted; ctx.font = `13px ${FONT}`; ctx.fillText('期望傷害（技能倍率 100%）', PAD + 20, ry + 30)
+  ctx.fillStyle = COLOR.muted; ctx.font = `13px ${FONT}`; ctx.fillText(summary.label || '期望傷害（技能倍率 100%）', PAD + 20, ry + 30)
   ctx.fillStyle = COLOR.text; ctx.font = `700 40px ${FONT}`; ctx.fillText(summary.headline, PAD + 20, ry + 76)
   const headlineW = ctx.measureText(summary.headline).width
   if (summary.flow) {
@@ -180,8 +180,8 @@ export function drawBuildCard(build, summary) {
       ctx.textAlign = 'right'; ctx.fillStyle = COLOR.text; ctx.font = `600 14px ${FONT}`; ctx.fillText(valueText(build[side][key], type), x + colW - 18, y + 19)
     })
   }
-  drawPanel(PAD, '攻擊方面板', 'attacker')
-  drawPanel(PAD + colW + GAP, '受擊方面板', 'defender')
+  drawPanel(PAD, '攻擊面板', 'attacker')
+  drawPanel(PAD + colW + GAP, '防禦面板', 'defender')
 
   // 頁尾
   ctx.textAlign = 'left'; ctx.fillStyle = COLOR.muted; ctx.font = `12.5px ${FONT}`
@@ -194,6 +194,6 @@ export async function buildCardPng(build, summary) {
   const canvas = drawBuildCard(build, summary)
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('toBlob failed')
-  const bytes = embedBuild(new Uint8Array(await blob.arrayBuffer()), { kind: 'damage_calc_build', version: 2, name: build.name, attacker: build.attacker, defender: build.defender })
+  const bytes = embedBuild(new Uint8Array(await blob.arrayBuffer()), { kind: 'damage_calc_build', version: 3, name: build.name, attacker: build.attacker, defender: build.defender, extra: build.extra, foeSame: build.foeSame, foe: build.foe, tower: build.tower })
   return new Blob([bytes], { type: 'image/png' })
 }
