@@ -30,7 +30,7 @@
           {{ isLoaded ? '尚未擁有任何幫會權限，請聯繫總管理員指派幫會。' : '載入中...' }}
         </div>
         <template v-else>
-          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
+          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :guilds="roleGuilds" @guilds-changed="loadGuilds" />
           <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
           <LineupTemplate ref="templateEditor" v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
           <QuestionConfig v-else-if="currentTab === 'faq'" :key="'faq_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
@@ -71,6 +71,7 @@ const isLoaded = ref(false)
 const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
 const canEditSelectedGuild = computed(() => canEditGuild(userProfile.value, selectedGuildId.value))
+const roleGuilds = computed(() => accessibleGuildList.value.map(g => ({ ...g, canEdit: canEditGuild(userProfile.value, g.id) })))
 
 // 排表模板還有沒保存的修改時，切換分頁、幫會或離開本頁前先確認
 const templateEditor = ref(null)
@@ -92,6 +93,11 @@ watch(selectedGuildId, (id) => {
   try { if (id) localStorage.setItem(GUILD_STORAGE_KEY, id) } catch { /* 無法使用瀏覽器儲存時略過 */ }
 })
 
+const loadGuilds = async () => {
+  const { data } = await supabase.from('guilds').select('*').order('created_at', { ascending: true })
+  if (data) allGuilds.value = data
+}
+
 const loadPage = async () => {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return // 未登入由路由守衛導向登入頁
@@ -100,8 +106,7 @@ const loadPage = async () => {
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
   userProfile.value = profile
 
-  const { data: guildsData } = await supabase.from('guilds').select('*').order('created_at', { ascending: true })
-  allGuilds.value = guildsData || []
+  await loadGuilds()
 
   // 優先使用上次選擇的幫會，否則選第一個有編輯權的，再不然選第一個可查看的
   const list = accessibleGuildList.value

@@ -748,7 +748,7 @@
 
             <div class="form-block margin-t">
               <div class="squad-title-header">
-                <div class="block-title">小隊 (最多 5 隊)</div>
+                <div class="block-title">小隊 (最多 5 隊) <span class="role-source-hint">職能選項來自【{{ leagueInfo.guild }}】的職能管理</span></div>
                 <button 
                   v-if="currentEditingTeam.squads.length < 5" 
                   class="add-squad-link-btn" 
@@ -840,7 +840,7 @@
           </div>
 
           <div class="form-block margin-t">
-            <div class="block-title">◆ 聯賽職能</div>
+            <div class="block-title">◆ 聯賽職能 <span class="role-source-hint">選項來自【{{ leagueInfo.guild }}】的職能管理</span></div>
             <div class="role-pills-grid margin-t">
               <button 
                 v-for="r in pickRoles(personalRoleOptions, tempSlotRoles)" 
@@ -2044,6 +2044,9 @@ const fetchRoleOptions = async (guildId) => {
   }
 }
 
+// 打開要選職能的視窗時重新讀取，別人（或其他分頁）剛新增的職能不用重新整理就選得到
+const refreshRoleOptions = () => fetchRoleOptions(currentGuildId.value).catch(err => console.warn('更新職能選項失敗:', err))
+
 const fetchPrepDataFromDB = async (guildId) => {
   try {
     await fetchRoleOptions(guildId)
@@ -2530,8 +2533,6 @@ const openEditTeamModal = (idx) => {
   editTeamsDraft.value = matrixTeams.value.map(toTeamDraft)
   activeEditTeamIndex.value = idx
   showEditTeamModal.value = true
-  // 排表開著時若在戰備頁新增了職能，這裡重新讀取就選得到
-  fetchRoleOptions(currentGuildId.value).catch(err => console.warn('更新職能選項失敗:', err))
 }
 
 // 按 × 或點視窗外：有修改時先不關，避免誤觸遺失
@@ -2810,6 +2811,8 @@ const fillSlotInfoFromTemplate = () => {
 const selectMode = ref(false)
 const selectedSlotIds = ref([])
 const showBulkAssignModal = ref(false)
+watch(() => showSlotInfoModal.value || showSlotConfigModal.value || showBatchEditModal.value || showBulkAssignModal.value ||
+  showMemberEditModal.value || showAddMemberModal.value || showEditTeamModal.value, (open) => { if (open) refreshRoleOptions() }, { flush: 'post' })
 const bulkForm = ref({ roles: [], clearRoles: false, jueji: '', qunxia: [], zhuangbei: [] })
 
 const selectedSlots = computed(() => selectedSlotIds.value.map(findSlotById).filter(Boolean))
@@ -3379,6 +3382,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.role-source-hint { font-size: 11px; font-weight: normal; color: var(--c-muted); margin-left: 6px; }
 .board-state-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 60px 20px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 8px; color: var(--c-muted); }
 .board-state-card .mdi { font-size: 32px; color: #ef4444; }
 
