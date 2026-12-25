@@ -54,7 +54,18 @@
       />
 
       <!-- 右側內容區 -->
-      <main class="matrix-content-area">
+      <main v-if="!boardLoaded" class="matrix-content-area">
+        <!-- 排表讀取完成前不顯示也不能編輯：避免預設的空白排表被當成修改自動儲存，蓋掉原本的排表 -->
+        <div class="board-state-card">
+          <template v-if="loadError">
+            <i class="mdi mdi-alert-circle-outline"></i>
+            <p>讀取排表失敗：{{ loadError }}</p>
+            <button class="btn-primary" @click="loadBoard">重試</button>
+          </template>
+          <p v-else>讀取排表中...</p>
+        </div>
+      </main>
+      <main v-else class="matrix-content-area">
         <!-- 無痕修改：個人預計排表（只存在這台裝置） -->
         <div v-if="incognito" class="incognito-banner">
           <i class="mdi mdi-incognito incognito-banner-icon"></i>
@@ -589,7 +600,7 @@
           <p class="sub-hint-text margin-b">選取的絕技 (單選)：</p>
           <select v-model="tempBatchJuejiVal" class="select-field flex-1 full-w">
             <option value="">清空 / 不設置</option>
-            <option v-for="j in juejiOptions" :key="j" :value="j">{{ j }}</option>
+            <option v-for="j in uniqueList([...juejiOptions, tempBatchJuejiVal].filter(Boolean))" :key="j" :value="j">{{ j }}</option>
           </select>
         </div>
         <div class="modal-footer space-between gap-large margin-t">
@@ -1108,7 +1119,7 @@
 
             <div class="form-row">
               <label>一線牽：</label>
-              <input type="text" v-model="memberEditForm.tether" placeholder="輸入角色名搜尋" class="flex-1 input-field" />
+              <input type="text" v-model="memberEditForm.tether" placeholder="輸入對方角色名（選填）" class="flex-1 input-field" />
             </div>
 
             <div class="form-row align-start">
@@ -1220,7 +1231,7 @@
 
             <div class="form-row">
               <label>一線牽：</label>
-              <input type="text" v-model="newMemberForm.tether" placeholder="輸入角色名搜尋" class="flex-1 input-field" />
+              <input type="text" v-model="newMemberForm.tether" placeholder="輸入對方角色名（選填）" class="flex-1 input-field" />
             </div>
 
             <div class="form-row align-start">
@@ -1381,7 +1392,7 @@ import HiddenRolesToggle from '../../components/HiddenRolesToggle.vue'
 import { pickRoles } from '../../utils/hiddenRoles'
 import { ref, computed, onMounted, onBeforeUnmount, watch, inject, toRaw } from 'vue'
 import { supabase } from '../../utils/supabase'
-import { flattenBoard, diffMaps, applyPatch, fullPatch, memberIdsInPatch, materializeBoard, reconcileBoard, dedupeBoardIds } from './rosterSync'
+import { flattenBoard, diffMaps, applyPatch, fullPatch, memberIdsInPatch, materializeBoard, reconcileBoard, dedupeBoardIds, DEFAULT_NOTE_SIZE } from './rosterSync'
 import { useRosterCollab } from './useRosterCollab'
 import { getWriteError } from '../../utils/writeResult'
 import RosterSidebar from './components/RosterSidebar.vue'
@@ -1437,7 +1448,6 @@ const layoutMode = ref('matrix')
 const currentGuildId = ref(null)
 const localUserProfile = ref(null)
 
-const showOtherOpsDropdown = ref(false)
 const showTemplateDropdown = ref(false)
 const appliedTemplateName = ref('')
 const activeSkillDropdown = ref(null)
@@ -1562,7 +1572,7 @@ const benchSeats = ref(createEmptyBench())
 // 排表頂部備註（guild_rosters.board_note）：會出現在導出圖片，給其他團隊看
 // 與聯賽列表的「備註」(notes，本場注意事項) 分開，隨保存陣容寫回
 const topNoteText = ref('')
-const topNoteFontSize = ref(15)
+const topNoteFontSize = ref(DEFAULT_NOTE_SIZE) // guild_rosters.top_banner_font_size
 
 function createDefaultSlots() {
   return Array.from({ length: 6 }, () => ({
@@ -1595,7 +1605,7 @@ const account = inject('account', null)
 const sessionUser = ref(null)
 const incognito = ref(false)
 // 排表上的操作（拖拽、席位設定、團隊…）；新增／修改成員資料仍需真正的編輯權
-const canEditBoard = computed(() => incognito.value || canEditCurrentGuild.value)
+const canEditBoard = computed(() => boardLoaded.value && (incognito.value || canEditCurrentGuild.value))
 
 const myProfile = computed(() => account?.profile?.value || currentUserProfile.value)
 const myUserId = computed(() => sessionUser.value?.id || myProfile.value?.id || null)
@@ -1609,6 +1619,7 @@ const REMOTE_MARK_MS = 4000
 const MAX_VISIBLE_PEERS = 6
 
 const boardLoaded = ref(false)
+const loadError = ref('')
 const saveState = ref('idle') // idle | dirty | saving | saved | error
 const lastSavedAt = ref(null)
 const lastSaveError = ref('')
@@ -1637,7 +1648,7 @@ const cleanMember = (m) => {
 }
 const memberSnapshots = (ids) => ids.map(id => cleanMember(memberById.value.get(id) || memberCache.get(id))).filter(Boolean)
 
-const currentBoardMap = () => flattenBoard({ teams: matrixTeams.value, bench: benchSeats.value, note: topNoteText.value })
+const currentBoardMap = () => flattenBoard({ teams: matrixTeams.value, bench: benchSeats.value, note: topNoteText.value, noteSize: topNoteFontSize.value })
 
 const formatClock = (d) => (d ? new Date(d).toLocaleTimeString('zh-TW', { hour12: false }) : '')
 
@@ -1699,6 +1710,7 @@ const applyMapToBoard = (map) => {
   if (r.substitutes !== benchSeats.value.substitutes) benchSeats.value.substitutes = r.substitutes
   if (r.absentees !== benchSeats.value.absentees) benchSeats.value.absentees = r.absentees
   if (r.note !== topNoteText.value) topNoteText.value = r.note
+  if (r.noteSize !== topNoteFontSize.value) topNoteFontSize.value = r.noteSize
 }
 
 // 本機修改：共用排表 → 送出差異並排程自動儲存；無痕 → 只存草稿
@@ -1753,7 +1765,7 @@ const saveSharedBoard = async ({ manual = false } = {}) => {
   saveState.value = 'saving'
   const board = materializeBoard(syncedMap, resolveMember)
   const payload = JSON.parse(JSON.stringify(
-    { matrix_teams: mergeBenchIntoTeams(board.teams, board.bench), board_note: board.note.trim() },
+    { matrix_teams: mergeBenchIntoTeams(board.teams, board.bench), board_note: board.note.trim(), top_banner_font_size: board.noteSize },
     (key, value) => (key === 'assigned' ? undefined : value)
   ))
   savingPromise = (async () => {
@@ -2062,7 +2074,6 @@ const toggleSkillDropdown = (type) => {
 
 const closeAllSkillDropdowns = () => {
   activeSkillDropdown.value = null
-  showOtherOpsDropdown.value = false
   showTemplateDropdown.value = false
   activeBatchDropdown.value = null
 }
@@ -2090,21 +2101,22 @@ const fetchRosterDataFromDB = async () => {
 
   await fetchPrepDataFromDB(targetGuildId)
 
-  await fetchGuildMembersFromDB()
+  const memberError = await fetchGuildMembersFromDB()
+  if (memberError) throw new Error(memberError)
 
-  let rosterData = null
-  if (props.leagueItem?.id) {
-    const { data } = await supabase
-      .from('guild_rosters')
-      .select('*')
-      .eq('id', props.leagueItem.id)
-      .maybeSingle()
-    rosterData = data
-  }
+  if (!props.leagueItem?.id) throw new Error('找不到對應的聯賽')
+  const { data: rosterData, error: rosterError } = await supabase
+    .from('guild_rosters')
+    .select('*')
+    .eq('id', props.leagueItem.id)
+    .maybeSingle()
+  if (rosterError) throw rosterError
+  if (!rosterData) throw new Error('這場聯賽已被刪除，或你沒有查看權限')
 
-  if (rosterData) topNoteText.value = rosterData.board_note || ''
+  topNoteText.value = rosterData.board_note || ''
+  topNoteFontSize.value = rosterData.top_banner_font_size || DEFAULT_NOTE_SIZE
 
-  if (rosterData && rosterData.matrix_teams && rosterData.matrix_teams.length > 0) {
+  if (rosterData.matrix_teams && rosterData.matrix_teams.length > 0) {
     const { teams, bench } = splitBenchFromTeams(rosterData.matrix_teams)
     // 排表裡的成員快照：成員已不在名單時（例如被刪除）仍顯示得出來
     teams.forEach(t => t.squads?.forEach(q => q.slots?.forEach(s => cacheMembers([s?.assignedMember]))))
@@ -2137,7 +2149,7 @@ const syncRosterMembersWithLatest = () => {
   updateMembersAssignedStatus()
 }
 
-// 只重新載入本幫會成員（新增／編輯成員後使用），不覆蓋尚未保存的排表
+// 只重新載入本幫會成員（新增／編輯成員後使用），不覆蓋尚未保存的排表；失敗時回傳錯誤訊息
 const fetchGuildMembersFromDB = async () => {
   const targetGuildId = currentGuildId.value
   const targetGuildName = leagueInfo.value.guild
@@ -2151,7 +2163,8 @@ const fetchGuildMembersFromDB = async () => {
     .select('*')
     .eq('guild_id', targetGuildId)
 
-  if (!memberErr && membersData) {
+  if (memberErr) return '讀取成員名單失敗，' + memberErr.message
+  if (membersData) {
     allMembers.value = membersData.map(m => {
       const currSch = (m.current_school || m.currentSchool || (m.schools && m.schools[0]) || '鐵衣').trim()
       const schList = (m.schools && m.schools.length > 0) ? m.schools : [currSch]
@@ -2258,15 +2271,31 @@ const toggleRolePrefInNewMember = (rName) => {
   else newMemberForm.value.rolePrefList.push(rName)
 }
 
+// 同幫會不能有同名成員（與成員頁相同）
+const nameTaken = (name, exceptId = null) => {
+  const key = name.toLowerCase()
+  if (!allMembers.value.some(m => m.id !== exceptId && m.name.trim().toLowerCase() === key)) return false
+  notify(`幫會【${leagueInfo.value.guild}】中已存在角色名「${name}」，請勿重複新增！`)
+  return true
+}
+
+const isSavingMember = ref(false)
+const refreshMembersAfterSave = async () => {
+  const error = await fetchGuildMembersFromDB()
+  if (error) notify('成員已儲存，但' + error)
+}
+
 const saveNewMember = async () => {
-  if (!canEditCurrentGuild.value) return
+  if (!canEditCurrentGuild.value || isSavingMember.value) return
   const cleanName = newMemberForm.value.name.trim()
   if (!cleanName) return notify('請輸入角色名！')
+  if (nameTaken(cleanName)) return
 
   // 用本場聯賽的幫會 ID（幫會名稱可能重複，不能用名稱查）
   const targetGuildId = currentGuildId.value
   if (!targetGuildId) return notify('找不到本場聯賽的所屬幫會，無法新增成員。')
 
+  isSavingMember.value = true
   const { data: { session } } = await supabase.auth.getSession()
   const { error } = await supabase.from('guild_members').insert([{
     guild_id: targetGuildId,
@@ -2282,9 +2311,10 @@ const saveNewMember = async () => {
     role_preference: newMemberForm.value.rolePrefList
   }])
 
+  isSavingMember.value = false
   if (error) return notify('新增成員失敗：' + error.message)
 
-  await fetchGuildMembersFromDB()
+  await refreshMembersAfterSave()
   showAddMemberModal.value = false
 }
 
@@ -2360,8 +2390,16 @@ const resetDragState = () => {
   draggedBenchRef = null
 }
 
+// 技能、絕技、職能是跟著人的：人離開席位就一起清掉，否則會留給下一位排進來的人（格子設定 templateConfig 不受影響）
+const clearSlotLoadout = (slot) => {
+  slot.roles = []
+  SKILL_KEYS.forEach(k => { slot[k] = '' })
+}
+
 const onDropOnSlot = ({ team, squad, slot: targetSlot }) => {
   if (!canEditBoard.value) return
+  // 舊排表的空席位可能還留著前一位的技能
+  if (!targetSlot.assignedMember) clearSlotLoadout(targetSlot)
   if (draggedType === 'pendingMember' && draggedPendingMember) {
     if (targetSlot.assignedMember) targetSlot.assignedMember.assigned = false
     targetSlot.assignedMember = draggedPendingMember
@@ -2415,6 +2453,7 @@ const onDropOnBench = ({ zone }) => {
   } else if (draggedType === 'slotMember' && draggedSlotRef?.assignedMember) {
     targetList.push(draggedSlotRef.assignedMember)
     draggedSlotRef.assignedMember = null
+    clearSlotLoadout(draggedSlotRef)
   } else if (draggedType === 'benchMember' && draggedBenchRef && draggedBenchRef.zone !== zone) {
     const [moved] = benchSeats.value[draggedBenchRef.zone].splice(draggedBenchRef.index, 1)
     if (moved) targetList.push(moved)
@@ -2443,6 +2482,16 @@ const executeSwapSquad = () => {
     const tempSlots = draggedSquadRef.slots
     draggedSquadRef.slots = targetSquadRef.slots
     targetSquadRef.slots = tempSlots
+
+    // 不交換排表模板：把格子設定依位置換回原本的小隊
+    if (!swapOptions.value.template) {
+      const n = Math.min(draggedSquadRef.slots.length, targetSquadRef.slots.length)
+      for (let i = 0; i < n; i++) {
+        const a = draggedSquadRef.slots[i]
+        const b = targetSquadRef.slots[i]
+        ;[a.templateConfig, b.templateConfig] = [b.templateConfig, a.templateConfig]
+      }
+    }
 
     if (swapOptions.value.name) {
       const tempName = draggedSquadRef.name
@@ -2565,6 +2614,7 @@ const removeMemberFromSlot = (slot) => {
   if (slot && slot.assignedMember) {
     slot.assignedMember.assigned = false
     slot.assignedMember = null
+    clearSlotLoadout(slot)
   }
   showSlotInfoModal.value = false
 }
@@ -2937,14 +2987,16 @@ const confirmDeleteExternal = (member) => {
       const error = getWriteError(await supabase.from('guild_members').delete().eq('id', member.id).select('id'))
       if (error) return notify('刪除外援失敗：' + error)
       matrixTeams.value.forEach(team => (team.squads || []).forEach(squad => (squad.slots || []).forEach(slot => {
-        if (slot.assignedMember?.id === member.id) slot.assignedMember = null
+        if (slot.assignedMember?.id !== member.id) return
+        slot.assignedMember = null
+        clearSlotLoadout(slot)
       })))
       ;['substitutes', 'absentees'].forEach(zone => {
         const list = benchSeats.value[zone]
         if (Array.isArray(list)) benchSeats.value[zone] = list.filter(m => m?.id !== member.id)
       })
       showMemberEditModal.value = false
-      await fetchGuildMembersFromDB()
+      await refreshMembersAfterSave()
       notify(`已刪除外援「${member.name}」。`)
     }
   )
@@ -2954,6 +3006,7 @@ const saveFullMemberEdit = async () => {
   if (!canEditCurrentGuild.value) return
   const cleanName = memberEditForm.value.name.trim()
   if (!cleanName) return notify('請輸入角色名！')
+  if (nameTaken(cleanName, editingMemberRef.value?.id)) return
 
   const payload = {
     name: cleanName,
@@ -2979,7 +3032,7 @@ const saveFullMemberEdit = async () => {
     }
   }
 
-  await fetchGuildMembersFromDB()
+  await refreshMembersAfterSave()
   showMemberEditModal.value = false
 }
 
@@ -3054,7 +3107,6 @@ const openBatchEditModal = () => {
       : []
     activeBatchDropdown.value = null
     showBatchEditModal.value = true
-    showOtherOpsDropdown.value = false
   } catch (err) {
     notify("批量編輯資料載入失敗，請稍後重試。")
   }
@@ -3070,9 +3122,18 @@ const toggleGroupBatchSelect = (group, event) => {
   })
 }
 
+// 批量視窗的預設值：勾選的人目前都一樣就帶入，否則留空（不預先選任何項目）
+const commonBatchValue = (read) => {
+  const values = batchMemberGroups.value
+    .flatMap(g => g?.members || [])
+    .filter(m => selectedBatchMembers.value.includes(m.slotId))
+    .map(read)
+  return values.length && values.every(v => v === values[0]) ? values[0] : ''
+}
+
 const openBatchRoleSelectModal = () => {
   if (selectedBatchMembers.value.length === 0) return notify('請先勾選要批量修改的成員！')
-  tempBatchRolePills.value = ['保鑣']
+  tempBatchRolePills.value = commonBatchValue(m => (m.rolesList || []).join('\n')).split('\n').filter(Boolean)
   showBatchRoleDialog.value = true
 }
 
@@ -3097,7 +3158,7 @@ const applyBatchRoleSelection = () => {
 
 const openBatchJuejiSelectModal = () => {
   if (selectedBatchMembers.value.length === 0) return notify('請先勾選要批量修改的成員！')
-  tempBatchJuejiVal.value = '太極圖'
+  tempBatchJuejiVal.value = commonBatchValue(m => m.jueji || '')
   showBatchJuejiDialog.value = true
 }
 
@@ -3116,7 +3177,7 @@ const applyBatchJuejiSelection = () => {
 
 const openBatchQunxiaSelectModal = () => {
   if (selectedBatchMembers.value.length === 0) return notify('請先勾選要批量修改的成員！')
-  tempBatchQunxiaVal.value = '咚咚跳台'
+  tempBatchQunxiaVal.value = commonBatchValue(m => m.qunxia || '')
   showBatchQunxiaDialog.value = true
 }
 
@@ -3144,7 +3205,7 @@ const applyBatchQunxiaSelection = () => {
 
 const openBatchLiupaiSelectModal = () => {
   if (selectedBatchMembers.value.length === 0) return notify('請先勾選要批量修改的成員！')
-  tempBatchLiupaiVal.value = '清泉'
+  tempBatchLiupaiVal.value = commonBatchValue(m => m.zhuangbei || '')
   showBatchLiupaiDialog.value = true
 }
 
@@ -3191,14 +3252,20 @@ const saveBatchEdit = () => {
 
 const confirmClearRoster = () => {
   if (!canEditBoard.value) return
-  showOtherOpsDropdown.value = false
-  // 清除先前被取消的動作（例如移除團隊），避免按確定時執行到錯誤的動作
-  confirmActionCallback = null
-  confirmTitle.value = '清空陣容'
-  confirmMessage.value = incognito.value
-    ? '將清空你無痕草稿中的全部席位與候補／不出席區（不影響共用排表）。'
-    : '將清空本場全部席位與候補／不出席區，並立即同步給線上的其他人、自動儲存到雲端。'
-  showConfirmModal.value = true
+  triggerConfirmModal(
+    '清空陣容',
+    incognito.value
+      ? '將清空你無痕草稿中的全部席位與候補／不出席區（不影響共用排表）。'
+      : '將清空本場全部席位與候補／不出席區，並立即同步給線上的其他人、自動儲存到雲端。',
+    () => {
+      matrixTeams.value.forEach(team => team.squads.forEach(squad => squad.slots.forEach(slot => {
+        if (slot.assignedMember) slot.assignedMember.assigned = false
+        slot.assignedMember = null
+        clearSlotLoadout(slot)
+      })))
+      benchSeats.value = createEmptyBench()
+    }
+  )
 }
 
 const triggerConfirmModal = (title, message, onConfirm) => {
@@ -3210,23 +3277,10 @@ const triggerConfirmModal = (title, message, onConfirm) => {
 
 const executeConfirmAction = () => {
   if (!canEditBoard.value) return
-  if (confirmActionCallback) {
-    confirmActionCallback()
-    confirmActionCallback = null
-  } else {
-    matrixTeams.value.forEach(team => {
-      team.squads.forEach(squad => {
-        squad.slots.forEach(slot => {
-          if (slot.assignedMember) {
-            slot.assignedMember.assigned = false
-            slot.assignedMember = null
-          }
-        })
-      })
-    })
-    benchSeats.value = createEmptyBench()
-  }
+  const action = confirmActionCallback
+  confirmActionCallback = null
   showConfirmModal.value = false
+  if (action) action()
 }
 
 // 戰備頁「排表模板」(lineup_templates) 中本幫會的模板
@@ -3292,17 +3346,27 @@ const formatArrayText = (arr) => {
   return arr.join('、')
 }
 
-onMounted(async () => {
-  window.addEventListener('beforeunload', handleBeforeUnload)
+// 讀取成功才開始同步與自動儲存；失敗時顯示原因與「重試」
+let unmounted = false
+const loadBoard = async () => {
+  loadError.value = ''
   try {
     await fetchRosterDataFromDB()
   } catch (err) {
-    console.warn('載入排表失敗:', err)
+    console.error('載入排表失敗:', err)
+    loadError.value = err.message || '請稍後再試'
+    return
   }
-  initBoardSync()
+  if (!unmounted) initBoardSync()
+}
+
+onMounted(() => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  loadBoard()
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   window.removeEventListener('beforeunload', handleBeforeUnload)
   markTimers.forEach(t => clearTimeout(t))
   markTimers.clear()
@@ -3315,6 +3379,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.board-state-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 60px 20px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 8px; color: var(--c-muted); }
+.board-state-card .mdi { font-size: 32px; color: #ef4444; }
+
 .roster-board-layout { display: flex; flex-direction: column; min-height: calc(100vh - 60px); background: var(--c-page); font-family: var(--font-sans); }
 
 /* 頂部 Header */

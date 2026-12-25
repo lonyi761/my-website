@@ -5,8 +5,11 @@
 //   s|團隊id|小隊id|序 席位（成員 id、職能、技能、模板設定）
 //   sub / abs        候補、不出席（成員 id 陣列）
 //   note             排表頂部備註
+//   notesize         頂部備註字體大小（預設大小時不放進 map）
 // 不同人改到不同席位時兩邊都會保留；同一個單位以最後送出的為準。
 // 單位內容一律存成「鍵排序過的 JSON 字串」，各裝置物件欄位順序不同也不會被當成變動。
+
+export const DEFAULT_NOTE_SIZE = 15
 
 const SEP = '|'
 export const unitKey = (...parts) => parts.map(String).join(SEP)
@@ -29,7 +32,7 @@ const omit = (obj, keys) => {
 export const memberIdOf = (m) => (m && m.id != null ? m.id : null)
 
 // 排表 → { 單位鍵: JSON 字串 }
-export const flattenBoard = ({ teams, bench, note }) => {
+export const flattenBoard = ({ teams, bench, note, noteSize }) => {
   const map = {}
   const put = (key, value) => { map[key] = stableStringify(value) }
   const teamList = Array.isArray(teams) ? teams : []
@@ -48,6 +51,7 @@ export const flattenBoard = ({ teams, bench, note }) => {
   put('sub', (bench?.substitutes || []).map(memberIdOf))
   put('abs', (bench?.absentees || []).map(memberIdOf))
   put('note', note || '')
+  if (noteSize && noteSize !== DEFAULT_NOTE_SIZE) put('notesize', noteSize)
   return map
 }
 
@@ -115,7 +119,8 @@ export const materializeBoard = (map, resolveMember) => {
   return {
     teams,
     bench: { substitutes: members(get('sub')), absentees: members(get('abs')) },
-    note: get('note') || ''
+    note: get('note') || '',
+    noteSize: get('notesize') || DEFAULT_NOTE_SIZE
   }
 }
 
@@ -167,7 +172,8 @@ export const reconcileBoard = ({ teams, bench }, map, resolveMember) => {
     teams: sameList(teams, nextTeams) ? teams : nextTeams,
     substitutes: zone(bench?.substitutes, fresh.bench.substitutes),
     absentees: zone(bench?.absentees, fresh.bench.absentees),
-    note: fresh.note
+    note: fresh.note,
+    noteSize: fresh.noteSize
   }
 }
 

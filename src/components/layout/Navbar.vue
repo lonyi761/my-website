@@ -99,7 +99,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '../../utils/supabase'
 import { notify } from '../../utils/notify'
@@ -140,7 +140,6 @@ const isAutofilled = (el) => {
     try { return el.matches(':-webkit-autofill') } catch (e2) { return false }
   }
 }
-const userEmail = ref('')
 
 const profileForm = ref({
   nickname: '',
@@ -238,9 +237,8 @@ const saveProfile = async () => {
   }
 }
 
-onMounted(() => {
-  window.addEventListener('click', closeDropdown)
-})
+onMounted(() => window.addEventListener('click', closeDropdown))
+onBeforeUnmount(() => window.removeEventListener('click', closeDropdown))
 </script>
 
 <style scoped>

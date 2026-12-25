@@ -19,9 +19,7 @@
       </select>
       <select v-model="typeFilter" class="filter-select">
         <option value="">全部類型</option>
-        <option value="幫會聯賽">幫會聯賽</option>
-        <option value="俱樂部比賽">俱樂部比賽</option>
-        <option value="約戰">約戰</option>
+        <option v-for="t in typeOptions" :key="t" :value="t">{{ t }}</option>
       </select>
       <div class="pill-group">
         <button :class="['pill', { active: mode === 'avg' }]" @click="mode = 'avg'">每場平均</button>
@@ -33,6 +31,11 @@
     </div>
 
     <div v-if="isLoading" class="empty-card">讀取中...</div>
+    <div v-else-if="loadError" class="empty-card">
+      <i class="mdi mdi-alert-circle-outline empty-icon"></i>
+      <p>讀取戰績失敗：{{ loadError }}</p>
+      <button class="pill" @click="load">重試</button>
+    </div>
     <div v-else-if="!filteredRows.length" class="empty-card">
       <i class="mdi mdi-chart-box-outline empty-icon"></i>
       <p>{{ rows.length ? '這個期間／類型沒有戰績數據。' : '這個幫會還沒有上傳任何戰績。到聯賽列表按「數據」上傳後，這裡就會開始累積。' }}</p>
@@ -150,7 +153,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { formatStat, STAT_FIELDS } from '../../utils/matchStatsCsv'
 import { aggregateMemberStats } from '../../utils/matchAggregate'
-import { notify } from '../../utils/notify'
+import { LEAGUE_TYPES, withExisting } from '../../constants/league'
 
 const props = defineProps({
   guilds: { type: Array, required: true },
@@ -171,21 +174,33 @@ const sortDesc = ref(true)
 const detail = ref(null)
 
 const isLoading = ref(false)
+const loadError = ref('')
 const rows = ref([])
 const leaguesById = ref(new Map())
 const members = ref([])
 
 const guildName = (id) => props.guilds.find(g => g.id === id)?.name || '其他幫會'
 
+const typeOptions = computed(() => withExisting(LEAGUE_TYPES, [...leaguesById.value.values()].map(l => l.type)))
+
+let loadSeq = 0
 const load = async () => {
   if (!guildId.value) return
+  const seq = ++loadSeq
   isLoading.value = true
+  loadError.value = ''
   detail.value = null
   const { data: statRows, error } = await supabase
     .from('match_stats')
     .select('id, league_id, match_index, played_at, opp_name, my_players, member_links, updated_at')
     .eq('guild_id', guildId.value)
-  if (error) notify('讀取戰績失敗：' + error.message)
+  if (seq !== loadSeq) return // 讀取期間又切換了幫會
+  if (error) {
+    rows.value = []
+    loadError.value = error.message
+    isLoading.value = false
+    return
+  }
   const list = statRows || []
 
   // 只讀有戰績的聯賽；排表（matrix_teams）用來算排了沒上
@@ -196,6 +211,9 @@ const load = async () => {
       : Promise.resolve({ data: [] }),
     supabase.from('guild_members').select('id, name, former_names, guild_id, current_school, schools, status')
   ])
+  if (seq !== loadSeq) return
+  // 聯賽或名單讀不到時不能照算，否則會全部變成「未對應」
+  loadError.value = (leagueRes.error || memberRes.error)?.message || ''
   leaguesById.value = new Map((leagueRes.data || []).map(l => [l.id, l]))
   members.value = memberRes.data || []
   rows.value = list
