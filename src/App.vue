@@ -3,6 +3,7 @@
     <!-- 帳號資訊、控制台入口與登出已整合到各頁頂部的 Navbar（透過 provide 提供） -->
     <AdminDashboard 
       v-if="isAdminView && userProfile?.role === 'super_admin'" 
+      :initial-tab="adminTab"
       @back="isAdminView = false" 
     />
 
@@ -33,6 +34,7 @@ const currentUser = ref(null)
 const userProfile = ref(null)
 const allGuilds = ref([])
 const isAdminView = ref(false)
+const adminTab = ref('')
 
 const getRoleName = (role) => {
   const map = { super_admin: '總管理員', guild_admin: '幫主/統戰', member: '幫眾' }
@@ -123,7 +125,10 @@ provide('account', {
   profile: userProfile,
   guildNames: assignedGuildNamesDisplay,
   roleName: computed(() => getRoleName(userProfile.value?.role)),
-  openAdminView: () => { isAdminView.value = true },
+  openAdminView: (tab) => {
+    adminTab.value = typeof tab === 'string' ? tab : ''
+    isAdminView.value = true
+  },
   logout: handleLogout
 })
 

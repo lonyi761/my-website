@@ -16,6 +16,8 @@ const routes = [
   { path: '/sandbox', name: 'WarSandbox', component: () => import('./views/WarSandbox.vue'), meta: { public: true } },
   // 傷害計算：不需登入，面板存在本機
   { path: '/damage-calc', name: 'DamageCalc', component: () => import('./views/DamageCalc.vue'), meta: { public: true } },
+  // 建議與申請：不需登入也能填建議與贊助；授權申請、紀錄與審核要登入
+  { path: '/requests', name: 'Requests', component: () => import('./views/Requests.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', redirect: '/members' }
 ]
 

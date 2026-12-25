@@ -11,6 +11,9 @@
       <button class="btn-icon" :title="theme === 'dark' ? '切換為亮色' : '切換為夜晚版'" @click="toggleTheme">
         <i :class="['mdi', theme === 'dark' ? 'mdi-weather-sunny' : 'mdi-weather-night']"></i>
       </button>
+      <router-link to="/requests" class="btn-requests" active-class="active" title="建議與申請" aria-label="建議與申請">
+        <i class="mdi mdi-message-plus-outline"></i><span class="requests-label">建議與申請</span>
+      </router-link>
       <router-link :to="{ path: '/login', query: { redirect: $route.fullPath } }" class="btn-login">登入</router-link>
     </div>
   </header>
@@ -32,12 +35,23 @@ defineProps({ title: { type: String, default: '' } })
 .btn-icon { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-3); cursor: pointer; font-size: 17px; display: flex; align-items: center; justify-content: center; }
 .btn-login { background: #3b82f6; color: #ffffff; text-decoration: none; padding: 6px 16px; border-radius: 6px; font-size: 13px; font-weight: bold; }
 
+.btn-requests { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--c-primary-border); background: var(--c-primary-soft); color: var(--c-primary-text); font-size: 12px; font-weight: bold; text-decoration: none; white-space: nowrap; }
+.btn-requests:hover, .btn-requests.active { border-color: #3b82f6; }
+.btn-requests .mdi { font-size: 15px; }
+
 .guest-link, .btn-login { white-space: nowrap; }
 
+@media (max-width: 860px) {
+  .btn-requests { min-width: 36px; min-height: 36px; padding: 6px 8px; }
+  .btn-requests .requests-label { display: none; }
+  .btn-requests .mdi { font-size: 18px; }
+}
 @media (max-width: 700px) {
   .guest-bar { padding: 0 12px; }
   .guest-title { display: none; }
-  .guest-links { gap: 14px; margin-left: 4px; }
+  .guest-links { gap: 14px; margin-left: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .guest-links::-webkit-scrollbar { display: none; }
+  .guest-actions { flex-shrink: 0; }
 }
 @media (max-width: 480px) {
   .guest-brand { display: none; }

@@ -31,7 +31,7 @@
           </li>
         </ul>
         <div v-if="accessibleGuildList.length === 0" class="no-guild-hint">
-          尚未擁有任何幫會權限。可點右上「+ 新增幫會」建立自己的幫會，或聯繫總管理員指派。
+          尚未擁有任何幫會權限。可點右上「+ 新增幫會」建立自己的幫會，或<router-link to="/requests?kind=guild_access">申請加入已有的幫會</router-link>。
         </div>
       </aside>
 
@@ -42,7 +42,8 @@
           <h2>歡迎！先建立你的幫會</h2>
           <p>建立後會一步步帶你加入成員：可以從幫戰數據拉人、只輸入名字再拖拽分配職業，或用截圖／Excel 導入。</p>
           <button class="btn-primary btn-large" @click="openAddGuildModal"><i class="mdi mdi-plus"></i> 建立我的幫會</button>
-          <p class="welcome-sub">如果你是要加入別人的幫會，請聯繫該幫會的管理員或總管理員替你開權限。</p>
+          <p class="welcome-sub">如果你是要加入別人的幫會，可以直接向該幫會的幫會主申請權限：</p>
+          <router-link to="/requests?kind=guild_access" class="btn-secondary btn-join"><i class="mdi mdi-account-key-outline"></i> 申請加入已有的幫會</router-link>
         </div>
       </main>
 
@@ -1575,6 +1576,8 @@ input:checked + .slider-sm:before { transform: translateX(14px); }
 .welcome-card h2 { margin: 0; font-size: 20px; color: var(--c-text); }
 .welcome-card p { margin: 0; font-size: 13px; color: var(--c-text-3); line-height: 1.7; }
 .welcome-icon { font-size: 44px; color: #3b82f6; }
+.btn-join { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; text-decoration: none; }
+.no-guild-hint a { color: var(--c-primary-text); font-weight: bold; }
 .welcome-sub { font-size: 12px !important; color: var(--c-faint) !important; }
 .btn-primary.btn-large { padding: 10px 22px; font-size: 14px; margin: 6px 0; }
 
