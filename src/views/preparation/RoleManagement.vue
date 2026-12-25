@@ -325,7 +325,6 @@ const saveRole = async () => {
 
 const deleteRole = (id) => {
   const targetName = currentRoleList.value.find(r => r.id === id)?.name || ''
-  const type = roleCategory.value
 
   triggerConfirmModal(
     `刪除${categoryLabel.value}`,
@@ -333,12 +332,6 @@ const deleteRole = (id) => {
     async () => {
       const error = getWriteError(await supabase.from('preparation_roles').delete().eq('id', id).select('id'))
       if (error) return notify('刪除失敗：' + error)
-      // 個人職能另有一份跨幫會共用的同名資料，不一起刪的話排表等選單仍會出現；
-      // 小隊職能的選單只看本幫會清單，不需要（也不該）動到其他幫會共用的資料
-      if (type === 'personal') {
-        await supabase.from('preparation_roles').delete()
-          .is('guild_id', null).eq('type', type).eq('name', targetName)
-      }
       await loadRolesFromDB()
     }
   )
