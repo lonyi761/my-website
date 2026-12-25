@@ -515,7 +515,7 @@ const loadOptions = async () => {
     supabase.from('preparation_skills').select('content, category, is_enabled, sort_order, guild_id')
       .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true })
   ])
-  // 同名時以本幫會那份為準（停用／刪除才會生效）
+  // 職能只看本幫會清單；技能同名時以本幫會那份為準
   personalRoleOptions.value = enabledRoleNames(roles, 'personal')
   squadRoleOptions.value = enabledRoleNames(roles, 'squad')
   juejiOptions.value = enabledSkillNames(skills, 'jueji')

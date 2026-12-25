@@ -641,11 +641,11 @@ const personalRoleOptions = ref([
 
 const fetchPrepRoles = async (guildId) => {
   try {
-    let q = supabase.from('preparation_roles').select('*').eq('type', 'personal').order('sort_order', { ascending: true })
+    let q = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
     if (guildId) q = q.or(`guild_id.eq.${guildId},guild_id.is.null`)
     const { data } = await q
-    if (data && data.length > 0) {
-      // 同名時以本幫會那份為準（停用／刪除才會生效）
+    if (data && data.some(r => r.type === 'personal' || r.guild_id != null)) {
+      // 本幫會有自己的設定時只看本幫會清單，與「職能管理」頁一致
       personalRoleOptions.value = enabledRoleNames(data, 'personal')
     }
   } catch (err) {

@@ -2026,9 +2026,8 @@ const fetchRoleOptions = async (guildId) => {
   if (error) return console.warn('載入職能選項失敗，沿用目前的選項:', error)
 
   if (rData && rData.length > 0) {
-    // 本幫會與共用設定常有同名項目：以本幫會那份為準（停用／刪除才會生效）
-    // 資料庫有該類資料時就照資料庫（即使全部停用），沒有才用內建預設
-    if (rData.some(r => r.type === 'personal')) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
+    // 本幫會有自己的設定時只看本幫會清單（即使全部停用），沒有才用共用或內建預設
+    if (rData.some(r => r.type === 'personal' || r.guild_id != null)) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
     if (rData.some(r => r.type === 'squad' || r.guild_id != null)) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
   }
 }
