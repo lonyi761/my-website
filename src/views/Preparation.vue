@@ -33,7 +33,7 @@
           {{ isLoaded ? '尚未擁有任何幫會權限，請聯繫總管理員指派幫會。' : '載入中...' }}
         </div>
         <template v-else>
-          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" />
+          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
           <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" />
           <LineupTemplate v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
           <QuestionConfig v-else-if="currentTab === 'faq'" :key="'faq_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />

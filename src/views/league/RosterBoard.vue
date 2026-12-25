@@ -656,20 +656,20 @@
     </div>
 
     <!-- 編輯團隊 Modal -->
-    <div v-if="showEditTeamModal" class="modal-overlay" @click.self="showEditTeamModal = false">
+    <div v-if="showEditTeamModal" class="modal-overlay" @mousedown.self="dismissEditTeamModal">
       <div class="modal-card wide-card">
         <div class="modal-header">
           <div class="modal-title-with-sub">
             <h3>編輯團隊</h3>
             <span class="modal-sub-desc">團隊名稱、顏色、備註與小隊職能維護</span>
           </div>
-          <span class="close-btn" @click="showEditTeamModal = false">&times;</span>
+          <span class="close-btn" @click="dismissEditTeamModal">&times;</span>
         </div>
 
         <div class="modal-body">
           <div class="team-tab-pills-row">
             <button 
-              v-for="(t, idx) in matrixTeams" 
+              v-for="(t, idx) in editTeamsDraft" 
               :key="t.id"
               :class="['team-tab-pill', { active: activeEditTeamIndex === idx }]"
               @click="activeEditTeamIndex = idx"
@@ -741,7 +741,7 @@
                 <button 
                   v-if="currentEditingTeam.squads.length < 5" 
                   class="add-squad-link-btn" 
-                  @click="addSquadToTeam(currentEditingTeam)"
+                  @click="addSquadToEditingTeam"
                 >
                   + 添加小隊
                 </button>
@@ -774,7 +774,7 @@
                         <input type="text" v-model="sq.desc" placeholder="選填" class="table-input" />
                       </td>
                       <td class="text-center">
-                        <button class="btn-link text-red" @click="deleteSquadFromEditingTeam(currentEditingTeam, sIdx)">刪除</button>
+                        <button class="btn-link text-red" @click="currentEditingTeam.squads.splice(sIdx, 1)">刪除</button>
                       </td>
                     </tr>
                     <tr v-if="currentEditingTeam.squads.length === 0">
@@ -786,10 +786,11 @@
             </div>
 
           </div>
+          <div v-else class="empty-cell-sm margin-t">團隊都已移除，按「確定」套用，或按「取消」還原。</div>
         </div>
 
         <div class="modal-footer space-between">
-          <button class="btn-primary" @click="showEditTeamModal = false">確定</button>
+          <button class="btn-primary" @click="confirmEditTeams">確定</button>
           <button class="btn-secondary" @click="showEditTeamModal = false">取消</button>
         </div>
       </div>
@@ -1494,6 +1495,8 @@ const tempBatchLiupaiVal = ref('')
 
 const showEditTeamModal = ref(false)
 const activeEditTeamIndex = ref(0)
+const editTeamsDraft = ref([])
+const editTeamsOriginal = ref([])
 
 const showSlotInfoModal = ref(false)
 const showSlotConfigModal = ref(false)
@@ -1988,10 +1991,8 @@ const exportFilteredTeams = computed(() => {
   return matrixTeams.value.filter(team => exportVisibleTeamIds.value.includes(team.id))
 })
 
-const currentEditingTeam = computed(() => {
-  if (!Array.isArray(matrixTeams.value)) return null
-  return matrixTeams.value[activeEditTeamIndex.value] || null
-})
+// 「編輯團隊」視窗改的是草稿，按「確定」才套用到排表
+const currentEditingTeam = computed(() => editTeamsDraft.value[activeEditTeamIndex.value] || null)
 
 // 方法與事件
 const updateMembersAssignedStatus = () => {
@@ -2018,18 +2019,23 @@ const getRowSchoolBgStyle = (schoolName) => {
   return { backgroundColor: bg }
 }
 
+const fetchRoleOptions = async (guildId) => {
+  let rQuery = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
+  if (guildId) rQuery = rQuery.or(`guild_id.eq.${guildId},guild_id.is.null`)
+  const { data: rData, error } = await rQuery
+  if (error) return console.warn('載入職能選項失敗，沿用目前的選項:', error)
+
+  if (rData && rData.length > 0) {
+    // 本幫會與共用設定常有同名項目：以本幫會那份為準（停用／刪除才會生效）
+    // 資料庫有該類資料時就照資料庫（即使全部停用），沒有才用內建預設
+    if (rData.some(r => r.type === 'personal')) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
+    if (rData.some(r => r.type === 'squad' || r.guild_id != null)) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
+  }
+}
+
 const fetchPrepDataFromDB = async (guildId) => {
   try {
-    let rQuery = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
-    if (guildId) rQuery = rQuery.or(`guild_id.eq.${guildId},guild_id.is.null`)
-    const { data: rData } = await rQuery
-
-    if (rData && rData.length > 0) {
-      // 本幫會與共用設定常有同名項目：以本幫會那份為準（停用／刪除才會生效）
-      // 資料庫有該類資料時就照資料庫（即使全部停用），沒有才用內建預設
-      if (rData.some(r => r.type === 'personal')) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
-      if (rData.some(r => r.type === 'squad')) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
-    }
+    await fetchRoleOptions(guildId)
 
     let sQuery = supabase.from('preparation_skills').select('*').order('sort_order', { ascending: true })
     if (guildId) sQuery = sQuery.or(`guild_id.eq.${guildId},guild_id.is.null`)
@@ -2462,47 +2468,97 @@ const executeSwapSquad = () => {
   targetSquadRef = null
 }
 
+const toTeamDraft = (team) => ({
+  id: team.id,
+  name: team.name || '',
+  desc: team.desc || '',
+  color: team.color || '',
+  squads: (team.squads || []).map(q => ({ id: q.id, name: q.name || '', zhineng: q.zhineng || '', desc: q.desc || '' }))
+})
+
 const openEditTeamModal = (idx) => {
   if (!canEditBoard.value) return
+  editTeamsOriginal.value = matrixTeams.value.map(toTeamDraft)
+  editTeamsDraft.value = matrixTeams.value.map(toTeamDraft)
   activeEditTeamIndex.value = idx
   showEditTeamModal.value = true
+  // 排表開著時若在戰備頁新增了職能，這裡重新讀取就選得到
+  fetchRoleOptions(currentGuildId.value).catch(err => console.warn('更新職能選項失敗:', err))
+}
+
+// 按 × 或點視窗外：有修改時先不關，避免誤觸遺失
+const dismissEditTeamModal = () => {
+  if (JSON.stringify(editTeamsDraft.value) !== JSON.stringify(editTeamsOriginal.value)) {
+    return notify('請按「確定」套用修改，或按「取消」放棄。')
+  }
+  showEditTeamModal.value = false
+}
+
+const addSquadToEditingTeam = () => {
+  const squads = currentEditingTeam.value?.squads
+  if (!squads) return
+  if (squads.length >= 5) return notify('每個團隊最多只能創建 5 個小隊！')
+  squads.push({ id: Date.now(), name: `${squads.length + 1}隊`, zhineng: '', desc: '' })
+}
+
+// 把草稿套用到排表：只寫入有改的欄位，視窗開著時別人做的其他修改才不會被蓋掉
+const confirmEditTeams = () => {
+  if (!canEditBoard.value) return
+  const unnamed = editTeamsDraft.value.findIndex(t => !t.name.trim())
+  if (unnamed > -1) {
+    activeEditTeamIndex.value = unnamed
+    return notify('請輸入團隊名稱！')
+  }
+
+  const byId = (list) => new Map(list.map(x => [x.id, x]))
+  const copyChanged = (target, draft, base, keys) => keys.forEach(k => { if (draft[k] !== base[k]) target[k] = draft[k] })
+  const removedIds = (base, draft) => {
+    const kept = byId(draft)
+    return new Set(base.filter(x => !kept.has(x.id)).map(x => x.id))
+  }
+
+  const baseTeams = byId(editTeamsOriginal.value)
+  const goneTeams = removedIds(editTeamsOriginal.value, editTeamsDraft.value)
+  if (goneTeams.size) matrixTeams.value = matrixTeams.value.filter(t => !goneTeams.has(t.id))
+
+  let skipped = false
+  editTeamsDraft.value.forEach(draft => {
+    const team = matrixTeams.value.find(t => t.id === draft.id)
+    if (!team) return // 視窗開著時已被別人移除
+    const base = baseTeams.get(draft.id)
+    copyChanged(team, draft, base, ['name', 'desc', 'color'])
+
+    const goneSquads = removedIds(base.squads, draft.squads)
+    if (goneSquads.size) team.squads = team.squads.filter(q => !goneSquads.has(q.id))
+
+    const baseSquads = byId(base.squads)
+    draft.squads.forEach(dq => {
+      const bq = baseSquads.get(dq.id)
+      if (!bq) {
+        if (team.squads.length >= 5) skipped = true
+        else team.squads.push({ ...dq, slots: createDefaultSlots() })
+        return
+      }
+      const squad = team.squads.find(q => q.id === dq.id)
+      if (squad) copyChanged(squad, dq, bq, ['name', 'zhineng', 'desc'])
+    })
+  })
+
+  updateMembersAssignedStatus()
+  showEditTeamModal.value = false
+  if (skipped) notify('每個團隊最多 5 個小隊，其他人剛新增了小隊，部分新小隊沒有加入。', 'warning')
 }
 
 const deleteCurrentEditingTeam = () => {
   if (!canEditBoard.value || !currentEditingTeam.value) return
   triggerConfirmModal(
     '移除團隊',
-    `確定要移除團隊「${currentEditingTeam.value.name}」嗎？`,
+    `確定要移除團隊「${currentEditingTeam.value.name}」嗎？回到編輯視窗按「確定」後才會生效。`,
     () => {
-      if (currentEditingTeam.value?.squads) {
-        currentEditingTeam.value.squads.forEach(s => {
-          s?.slots?.forEach(slot => {
-            if (slot?.assignedMember) {
-              slot.assignedMember.assigned = false
-              slot.assignedMember = null
-            }
-          })
-        })
-      }
-      matrixTeams.value.splice(activeEditTeamIndex.value, 1)
-      if (matrixTeams.value.length === 0) showEditTeamModal.value = false
-      else activeEditTeamIndex.value = Math.max(0, activeEditTeamIndex.value - 1)
+      editTeamsDraft.value.splice(activeEditTeamIndex.value, 1)
+      activeEditTeamIndex.value = Math.max(0, activeEditTeamIndex.value - 1)
     }
   )
-}
-
-const deleteSquadFromEditingTeam = (team, index) => {
-  if (!canEditBoard.value) return
-  const squad = team.squads[index]
-  if (squad) {
-    squad.slots.forEach(slot => {
-      if (slot.assignedMember) {
-        slot.assignedMember.assigned = false
-        slot.assignedMember = null
-      }
-    })
-  }
-  team.squads.splice(index, 1)
 }
 
 const removeMemberFromSlot = (slot) => {

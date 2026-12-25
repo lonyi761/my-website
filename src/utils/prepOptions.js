@@ -20,8 +20,13 @@ export const enabledPrepNames = (rows, keyOf, nameOf) => {
   return uniqueList((rows || []).filter(r => keep.has(r) && r.is_enabled !== false).map(nameOf))
 }
 
-export const enabledRoleNames = (rows, type) =>
-  enabledPrepNames((rows || []).filter(r => r.type === type), r => r.name, r => r.name)
+// 小隊職能：本幫會已有自己的職能設定時，就只看本幫會的清單，與「職能管理」頁完全一致；
+// 否則改名或刪除後，共用那份的舊名稱仍會留在選單裡。rows 需同時含個人與小隊兩類。
+export const enabledRoleNames = (rows, type) => {
+  const list = rows || []
+  const ownOnly = type === 'squad' && list.some(r => r.guild_id != null)
+  return enabledPrepNames(list.filter(r => r.type === type && (!ownOnly || r.guild_id != null)), r => r.name, r => r.name)
+}
 
 export const enabledSkillNames = (rows, category) =>
   enabledPrepNames((rows || []).filter(r => r.category === category), r => r.content, r => r.content)
