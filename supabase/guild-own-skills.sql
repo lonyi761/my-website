@@ -13,5 +13,9 @@ cross join (
 ) s
 where not exists (select 1 from public.preparation_skills x where x.guild_id = g.id);
 
+-- 技能表原本沒有更新時間欄位，網頁改名時會寫入它，所以改名一直失敗
+alter table public.preparation_skills add column if not exists updated_at timestamptz;
+notify pgrst, 'reload schema';
+
 -- 還原方式（需同時還原網頁版本）：
 -- delete from public.preparation_skills where guild_id is not null;
