@@ -20,7 +20,11 @@
       <button class="btn-theme" :title="theme === 'dark' ? '切換為亮色' : '切換為夜晚版'" @click="toggleTheme">
         <i :class="['mdi', theme === 'dark' ? 'mdi-weather-sunny' : 'mdi-weather-night']"></i>
       </button>
-      <button v-if="isSuperAdmin" class="btn-admin-nav" @click="account.openAdminView()">
+      <router-link to="/requests" :class="['btn-requests', { active: activeNav === 'requests' }]" title="建議與申請" aria-label="建議與申請">
+        <i class="mdi mdi-message-plus-outline"></i><span class="requests-label">建議與申請</span>
+        <span v-if="requestCount" class="requests-badge">{{ requestCount > 99 ? '99+' : requestCount }}</span>
+      </router-link>
+      <button v-if="isSuperAdmin" class="btn-admin-nav" title="總管理員控制台" aria-label="總管理員控制台" @click="account.openAdminView()">
         <i class="mdi mdi-cog-outline"></i><span class="admin-label">總管理員控制台</span>
       </button>
 
@@ -105,6 +109,7 @@ import { supabase } from '../../utils/supabase'
 import { notify } from '../../utils/notify'
 import { getWriteError } from '../../utils/writeResult'
 import { theme, toggleTheme } from '../../utils/theme'
+import { inbox, refreshInbox } from '../../utils/requestStore'
 
 const props = defineProps({
   activeNav: String,
@@ -128,6 +133,8 @@ const expireDate = computed(() => {
   if (profile.value?.role === 'super_admin') return '永久'
   return profile.value?.expire_at ? profile.value.expire_at.split('T')[0] : '—'
 })
+// 待我審核（幫會主、審核人）＋待總管理員處理的件數
+const requestCount = computed(() => inbox.value.review + inbox.value.admin)
 const showDropdown = ref(false)
 const showProfileModal = ref(false)
 const isSaving = ref(false)
@@ -237,7 +244,10 @@ const saveProfile = async () => {
   }
 }
 
-onMounted(() => window.addEventListener('click', closeDropdown))
+onMounted(() => {
+  window.addEventListener('click', closeDropdown)
+  refreshInbox()
+})
 onBeforeUnmount(() => window.removeEventListener('click', closeDropdown))
 </script>
 
@@ -341,6 +351,10 @@ onBeforeUnmount(() => window.removeEventListener('click', closeDropdown))
 .nav-right { display: flex; align-items: center; gap: 10px; }
 .btn-theme { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-3); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 17px; }
 .btn-theme:hover { background: var(--c-surface-3); }
+.btn-requests { position: relative; display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--c-primary-border); background: var(--c-primary-soft); color: var(--c-primary-text); font-size: 12px; font-weight: bold; text-decoration: none; white-space: nowrap; }
+.btn-requests:hover, .btn-requests.active { border-color: #3b82f6; }
+.btn-requests .mdi { font-size: 15px; }
+.requests-badge { background: #dc2626; color: #fff; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 5px; border-radius: 9px; text-align: center; }
 .btn-admin-nav { background: var(--c-warn-soft); color: var(--c-warn-text); border: 1px solid var(--c-warn-border); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .btn-admin-nav:hover { background: #fde68a; }
 .user-role-badge { font-size: 10px; color: #fff; background: #64748b; padding: 1px 6px; border-radius: 4px; }
@@ -441,13 +455,22 @@ onBeforeUnmount(() => window.removeEventListener('click', closeDropdown))
 .brand-title, .nav-item, .user-name, .btn-admin-nav { white-space: nowrap; }
 .medium-card { max-width: calc(100vw - 24px); box-sizing: border-box; }
 
+/* 中等寬度：控制台只留圖示，避免按鈕與導航擠在一起 */
+@media (max-width: 1240px) {
+  .nav-links { gap: 18px; }
+  .btn-admin-nav .admin-label { display: none; }
+  .btn-admin-nav { min-height: 32px; }
+}
 /* 手機／窄螢幕：品牌與右側按鈕一列，導航改到第二列並可左右滑動 */
-@media (max-width: 760px) {
+@media (max-width: 1000px) {
   .top-navbar { flex-wrap: wrap; height: auto; padding: 6px 12px 0; row-gap: 2px; }
   .brand-title { font-size: 15px; }
   .nav-right { gap: 6px; }
   .btn-admin-nav { padding: 6px 8px; }
-  .btn-admin-nav .admin-label { display: none; }
+  .btn-admin-nav .admin-label, .btn-requests .requests-label { display: none; }
+  .btn-requests { min-width: 36px; min-height: 36px; justify-content: center; padding: 6px 8px; }
+  .btn-requests .mdi { font-size: 18px; }
+  .btn-requests .requests-badge { position: absolute; top: -4px; right: -6px; }
   .user-menu-wrapper { padding: 6px; }
   .user-name { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
   .nav-links { order: 3; width: 100%; gap: 20px; overflow-x: auto; scrollbar-width: none; }

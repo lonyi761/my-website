@@ -33,6 +33,9 @@
       </button>
     </div>
 
+    <!-- 建議與申請：全部提交的統整 -->
+    <AdminRequests v-if="activeTab === 'requests' && me" ref="requestsPanel" :can-delete="!isScoped" :confirm="askConfirm" @open-account="openRequestAccount" />
+
     <!-- 篩選列：帳號與權限兩個分頁共用 -->
     <div v-if="activeTab === 'accounts' || activeTab === 'perms'" class="filter-bar">
       <div class="filter-search">
@@ -284,7 +287,7 @@
     <!-- 分頁四：幫會清單與編碼 -->
     <div v-if="activeTab === 'guilds'" class="admin-section-card">
       <div class="section-header">
-        <span class="sub-hint">幫會名稱可重複，指派權限時請以編碼確認；編碼只在此控制台顯示</span>
+        <span class="sub-hint">幫會名稱可重複，請以編碼確認。「幫會主」可以審核別人加入自己幫會的申請，並指定審核人；沒有幫會主的由總管理員審核</span>
         <input v-model="guildListKeyword" class="list-search" placeholder="搜尋名稱、編碼或建立者" />
       </div>
       <table class="admin-table">
@@ -292,6 +295,7 @@
           <tr>
             <th width="80">編碼</th>
             <th>幫會名稱</th>
+            <th width="180">幫會主</th>
             <th width="120">建立者</th>
             <th width="100">建立時間</th>
             <th v-if="!isScoped">可管理的總管理員</th>
@@ -307,6 +311,20 @@
               {{ g.name }}
               <span v-if="g.sameNameCount > 1" class="dup-tag" :title="'共有 ' + g.sameNameCount + ' 個幫會使用這個名稱'">重名 ×{{ g.sameNameCount }}</span>
             </td>
+            <td>
+              <div class="owner-cell">
+                <span v-for="o in g.owners" :key="o.user_id" :class="['mini-tag', 'owner-tag', { 'tag-warn': !o.valid }]" :title="o.valid ? '' : '帳號已停權、到期，或已沒有這個幫會的編輯權，目前不能審核'">
+                  {{ o.name }}{{ o.valid ? '' : '（失效）' }}
+                  <button :disabled="savingOwner" :title="'取消 ' + o.name + ' 的幫會主身分'" :aria-label="'取消 ' + o.name + ' 的幫會主身分'" @click="removeOwner(g, o)"><i class="mdi mdi-close"></i></button>
+                </span>
+                <select v-if="g.ownerOptions.length" class="select-sm" :disabled="savingOwner" value="" :aria-label="'指定 ' + g.name + ' 的幫會主'" @change="addOwner(g, $event)">
+                  <option value="">＋ 指定幫會主</option>
+                  <option v-for="u in g.ownerOptions" :key="u.id" :value="u.id">{{ getUserDisplayName(u) }}</option>
+                </select>
+                <span v-else-if="!g.owners.length" class="sub-hint">先給某個帳號編輯權</span>
+                <div v-if="g.reviewerNames" class="sub-hint">審核人：{{ g.reviewerNames }}</div>
+              </div>
+            </td>
             <td>{{ g.creatorName }}</td>
             <td>{{ formatDate(g.created_at) }}</td>
             <td v-if="!isScoped" class="text-red">{{ g.adminNames || '—' }}</td>
@@ -315,7 +333,7 @@
             <td><button class="btn-link" @click="openGuildPerms(g)">指派權限</button></td>
           </tr>
           <tr v-if="guildRows.length === 0">
-            <td :colspan="isScoped ? 7 : 8" class="empty-hint text-center">{{ allGuilds.length === 0 ? '暫無幫會資料' : '找不到符合的幫會' }}</td>
+            <td :colspan="isScoped ? 8 : 9" class="empty-hint text-center">{{ allGuilds.length === 0 ? '暫無幫會資料' : '找不到符合的幫會' }}</td>
           </tr>
         </tbody>
       </table>
@@ -341,19 +359,25 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { notify } from '../../utils/notify'
 import { adminScope, isScopedSuperAdmin } from '../../utils/permissions'
+import { inbox, refreshInbox, setGuildOwner } from '../../utils/requestStore'
 import GuildPicker from './GuildPicker.vue'
+import AdminRequests from './AdminRequests.vue'
 
+const props = defineProps({ initialTab: { type: String, default: '' } })
 defineEmits(['back'])
 
 const userList = ref([])
 const currentUserId = ref(null)
 const allGuilds = ref([])
 const loading = ref(false)
-const activeTab = ref('accounts')
+const activeTab = ref(props.initialTab || 'accounts')
+const requestsPanel = ref(null)
+const guildManagers = ref([])
+const savingOwner = ref(false)
 
 const userKeyword = ref('')
 const roleFilter = ref('')
@@ -374,7 +398,8 @@ const tabs = computed(() => [
   { key: 'accounts', label: '帳號與天數', icon: 'mdi-account-group', count: userList.value.length },
   { key: 'perms', label: '幫會權限指派', icon: 'mdi-shield-account', count: nonSuperCount.value },
   ...(isScoped.value ? [] : [{ key: 'scopes', label: '總管理員範圍', icon: 'mdi-account-key', count: superAdmins.value.length }]),
-  { key: 'guilds', label: '幫會清單與編碼', icon: 'mdi-identifier', count: allGuilds.value.length }
+  { key: 'guilds', label: '幫會清單與編碼', icon: 'mdi-identifier', count: allGuilds.value.length },
+  { key: 'requests', label: '建議與申請', icon: 'mdi-clipboard-list-outline', count: inbox.value.admin }
 ])
 
 // ---------- 帳號的幫會 ----------
@@ -481,8 +506,15 @@ const guildRows = computed(() => {
       const editors = others.filter(u => (u.edit_guild_ids || []).includes(g.id))
       const viewers = others.filter(u => !(u.edit_guild_ids || []).includes(g.id) && accessIds(u).includes(g.id))
       const admins = superAdmins.value.filter(a => userScope(a) === null || userScope(a).includes(g.id))
+      const managers = guildManagers.value.filter(m => m.guild_id === g.id)
+      const nameOf = (id) => { const u = userList.value.find(x => x.id === id); return u ? getUserDisplayName(u) : '（看不到的帳號）' }
+      const ownerIds = managers.filter(m => m.kind === 'owner').map(m => m.user_id)
       return {
         ...g,
+        // 幫會主要有編輯權且帳號使用中才有效（與資料庫 is_active_guild_manager 一致）
+        owners: ownerIds.map(id => ({ user_id: id, name: nameOf(id), valid: editors.some(u => u.id === id && getUserStatusClass(u) === 'active') })),
+        ownerOptions: editors.filter(u => !ownerIds.includes(u.id) && getUserStatusClass(u) === 'active'),
+        reviewerNames: managers.filter(m => m.kind === 'reviewer').map(m => nameOf(m.user_id)).join('、'),
         sameNameCount: nameCount.get(g.name) || 1,
         creatorName: creator ? getUserDisplayName(creator) : (g.created_by ? (isScoped.value ? '（範圍外的帳號）' : '（已刪除的帳號）') : '—'),
         adminNames: admins.map(a => getUserDisplayName(a) + (userScope(a) === null ? '' : '（限定）')).join('、'),
@@ -493,9 +525,59 @@ const guildRows = computed(() => {
     .filter(g => guildMatches(g, keyword) || g.creatorName.toLowerCase().includes(keyword))
 })
 
+// ---------- 幫會主 ----------
+const saveOwner = async (g, userId, on) => {
+  savingOwner.value = true
+  const { error } = await setGuildOwner(g.id, userId, on)
+  savingOwner.value = false
+  if (error) return notify('設定幫會主失敗：' + error)
+  notify(on ? '已指定幫會主' : '已取消幫會主', 'success')
+  fetchManagers()
+  refreshInbox()
+}
+const addOwner = async (g, event) => {
+  const user = userList.value.find(u => u.id === event.target.value)
+  event.target.value = ''
+  if (!user) return
+  const ok = await askConfirm({
+    title: '指定幫會主',
+    message: `確定要讓【${getUserDisplayName(user)}】成為「${guildLabel(g)}」的幫會主嗎？對方可以讓別人查看或編輯這個幫會，也可以指定審核人。`,
+    confirmText: '確定指定'
+  })
+  if (ok) saveOwner(g, user.id, true)
+}
+const removeOwner = async (g, owner) => {
+  const ok = await askConfirm({
+    title: '取消幫會主',
+    message: `確定要取消【${owner.name}】在「${guildLabel(g)}」的幫會主身分嗎？對方原本的查看與編輯權不變。`,
+    confirmText: '確定取消',
+    danger: true
+  })
+  if (ok) saveOwner(g, owner.user_id, false)
+}
+
+// ---------- 建議與申請 ----------
+const openRequestAccount = async (request) => {
+  const user = userList.value.find(u => u.id === request.user_id)
+  if (!user) return notify('找不到這個帳號，可能已刪除，請重新整理。')
+  clearFilters()
+  await nextTick()
+  userKeyword.value = getUserDisplayName(user)
+  activeTab.value = request.kind === 'guild_access' ? 'perms' : 'accounts'
+}
+
 // ---------- 讀取 ----------
+const fetchManagers = async () => {
+  const { data, error } = await supabase.from('guild_managers').select('*').order('created_at', { ascending: true })
+  if (error) return notify('讀取幫會主失敗：' + error.message)
+  guildManagers.value = data || []
+}
+
 const fetchData = async () => {
   loading.value = true
+  fetchManagers()
+  refreshInbox()
+  requestsPanel.value?.reload()
   try {
     const { data: { session } } = await supabase.auth.getSession()
     currentUserId.value = session?.user?.id || null
@@ -801,6 +883,9 @@ onMounted(fetchData)
 .save-state { font-size: 12px; color: var(--c-muted); }
 .save-state.ok { color: var(--c-success-text); }
 
+.owner-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.owner-tag { display: inline-flex; align-items: center; gap: 2px; }
+.owner-tag button { background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; }
 .guild-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: var(--c-muted); background: var(--c-surface-3); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
 .dup-tag { margin-left: 6px; font-size: 10px; font-weight: bold; color: var(--c-warn-text); background: var(--c-warn-soft); padding: 1px 6px; border-radius: 8px; }
 .list-search { margin-left: auto; padding: 5px 8px; border: 1px solid var(--c-border-strong); border-radius: 4px; background: var(--c-surface); color: var(--c-text); font-size: 12px; outline: none; width: 200px; }

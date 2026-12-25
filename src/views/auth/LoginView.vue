@@ -63,6 +63,10 @@
           <i class="mdi mdi-calculator-variant-outline"></i> 不登入，直接使用傷害計算
         </router-link>
         <p class="quick-hint">填面板算期望傷害，看該優先提升哪個屬性</p>
+        <router-link to="/requests" class="btn-quick">
+          <i class="mdi mdi-message-plus-outline"></i> 不登入，直接填建議或申請
+        </router-link>
+        <p class="quick-hint">修改建議、贊助／開通功能；帳號到期也可以在這裡留言</p>
       </div>
     </div>
 
