@@ -18,6 +18,12 @@
         <p>連結可能打錯，或分享者已經取消分享。</p>
         <router-link to="/quick-stats" class="btn-primary">自己上傳戰績分析</router-link>
       </div>
+      <div v-else-if="state === 'error'" class="state-card">
+        <i class="mdi mdi-wifi-alert state-icon"></i>
+        <h2>讀取失敗</h2>
+        <p>連線或伺服器暫時有問題，請稍後再試。</p>
+        <button class="btn-primary" @click="loadReport">重試</button>
+      </div>
       <template v-else>
         <div class="share-note">
           <span><i class="mdi mdi-share-variant"></i> 這是別人分享的戰績（{{ formatDate(report.created_at) }} 分享）。</span>
@@ -36,7 +42,7 @@
 
 <script setup>
 // 分享連結頁：不用登入，透過 get_shared_report 依連結上的 id 讀取一場戰績
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '../utils/supabase'
 import { notify } from '../utils/notify'
@@ -70,7 +76,8 @@ const saveToMine = () => {
   router.push('/quick-stats')
 }
 
-onMounted(async () => {
+const loadReport = async () => {
+  state.value = 'loading'
   const id = String(route.params.id || '')
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
     state.value = 'missing'
@@ -79,13 +86,19 @@ onMounted(async () => {
   const { data, error } = await supabase.rpc('get_shared_report', { rid: id })
   const row = Array.isArray(data) ? data[0] : data
   if (error || !row) {
-    state.value = 'missing'
+    state.value = error ? 'error' : 'missing'
     return
   }
   report.value = row
   state.value = 'ready'
   document.title = `${row.my_name} vs ${row.opp_name} · 逆水寒戰績分享`
-})
+}
+
+onMounted(loadReport)
+
+// 離開分享頁時還原分頁標題
+const originalTitle = document.title
+onBeforeUnmount(() => { document.title = originalTitle })
 </script>
 
 <style scoped>
@@ -94,7 +107,7 @@ onMounted(async () => {
 .share-brand { font-weight: bold; color: var(--c-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .share-actions { display: flex; gap: 10px; align-items: center; }
 .btn-icon { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-3); cursor: pointer; font-size: 17px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.btn-primary { background: #3b82f6; color: #ffffff; text-decoration: none; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: bold; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.btn-primary { border: none; cursor: pointer; background: #3b82f6; color: #ffffff; text-decoration: none; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: bold; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .btn-tool { border: 1px solid var(--c-border-strong); background: var(--c-surface); color: var(--c-text-2); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .share-main { flex: 1; padding: 16px 20px; max-width: 1400px; width: 100%; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
 .share-note { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--c-text-3); background: var(--c-surface); border-radius: 10px; padding: 10px 14px; }

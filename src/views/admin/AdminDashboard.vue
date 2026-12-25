@@ -513,7 +513,7 @@ const fetchData = async () => {
         return {
           ...p,
           view_guild_ids: Array.isArray(p.view_guild_ids) && p.view_guild_ids.length > 0 ? [...p.view_guild_ids] : [...defaultGuilds],
-          edit_guild_ids: Array.isArray(p.edit_guild_ids) ? [...p.edit_guild_ids] : (p.role === 'guild_admin' ? [...defaultGuilds] : []),
+          edit_guild_ids: [...(p.edit_guild_ids || [])],
           status: p.status || '使用中'
         }
       })

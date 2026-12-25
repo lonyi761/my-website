@@ -322,7 +322,7 @@
             <div class="form-row">
               <label>所屬幫會：</label>
               <select v-model="memberForm.guildId">
-                <option v-for="g in accessibleGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
+                <option v-for="g in memberFormGuilds" :key="g.id" :value="g.id">{{ g.name }}</option>
               </select>
 
               <label class="margin-l">幫眾狀態：</label>
@@ -346,7 +346,7 @@
 
             <div class="form-row">
               <label>一線牽：</label>
-              <input type="text" v-model="memberForm.tether" placeholder="輸入角色名搜尋" />
+              <input type="text" v-model="memberForm.tether" placeholder="輸入對方角色名（選填）" />
             </div>
 
             <!-- 職能偏好：13 項個人職能 -->
@@ -633,24 +633,23 @@ const executeConfirmAction = () => {
 }
 
 // 13 項個人職能預設
-const personalRoleOptions = ref([
+const DEFAULT_PERSONAL_ROLES = [
   '保鑣', '埋頭猛拆', '塔仇御鐵', '潮砲', '奶絕奶',
   '增益奶', '輔潮', '燒屍體', '騰龍合軸', '拆塔指揮',
   '保鑣指揮', '防守指揮', '點殺'
-])
+]
+const personalRoleOptions = ref([...DEFAULT_PERSONAL_ROLES])
 
+// 讀不到或沒有設定時用預設，不會留著上一個幫會的選項
 const fetchPrepRoles = async (guildId) => {
-  try {
-    let q = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
-    if (guildId) q = q.or(`guild_id.eq.${guildId},guild_id.is.null`)
-    const { data } = await q
-    if (data && data.some(r => r.type === 'personal' || r.guild_id != null)) {
-      // 本幫會有自己的設定時只看本幫會清單，與「職能管理」頁一致
-      personalRoleOptions.value = enabledRoleNames(data, 'personal')
-    }
-  } catch (err) {
-    console.warn('載入戰備個人職能失敗，維持新版預設:', err)
-  }
+  let q = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
+  if (guildId) q = q.or(`guild_id.eq.${guildId},guild_id.is.null`)
+  const { data, error } = await q
+  if (guildId !== currentGuildId.value) return // 讀取期間又切換了幫會
+  if (error) console.warn('載入戰備個人職能失敗，使用預設:', error)
+  personalRoleOptions.value = (data || []).some(r => r.type === 'personal' || r.guild_id != null)
+    ? enabledRoleNames(data, 'personal') // 本幫會有自己的設定時只看本幫會清單，與「職能管理」頁一致
+    : [...DEFAULT_PERSONAL_ROLES]
 }
 
 const showRoleDropdown = ref(false)
@@ -767,6 +766,12 @@ const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, all
 // 可編輯與匯入幫會清單 (僅限被指派編輯權限之幫會；總管理員依管理範圍)
 const editableGuildList = computed(() => editableGuilds(userProfile.value, allGuilds.value))
 
+// 成員表單的所屬幫會：只能選有編輯權的幫會（加上這位成員目前所在的幫會）
+const memberFormGuilds = computed(() => {
+  const current = editingMemberId.value ? members.value.find(m => m.id === editingMemberId.value)?.guildId : null
+  return accessibleGuildList.value.filter(g => canEditGuild(g.id) || g.id === current)
+})
+
 const isSuperAdmin = computed(() => isSuperAdminProfile(userProfile.value))
 
 // 指定幫會是否具備【編輯權限】
@@ -803,10 +808,11 @@ const fetchCloudData = async () => {
 
   username.value = session.user.email.split('@')[0]
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).single()
+  const { data: profile, error: profileError } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
   if (profile) userProfile.value = profile
 
-  const { data: guildsData } = await supabase.from('guilds').select('*').order('created_at', { ascending: true })
+  const { data: guildsData, error: guildsError } = await supabase.from('guilds').select('*').order('created_at', { ascending: true })
+  if (profileError || guildsError) return notify('讀取幫會資料失敗，請重新整理頁面：' + (profileError || guildsError).message)
   if (guildsData) {
     allGuilds.value = guildsData
     
@@ -820,7 +826,8 @@ const fetchCloudData = async () => {
 
   await fetchPrepRoles(currentGuildId.value)
 
-  const { data: membersData } = await supabase.from('guild_members').select('*')
+  const { data: membersData, error: membersError } = await supabase.from('guild_members').select('*')
+  if (membersError) return notify('讀取成員失敗，請重新整理頁面：' + membersError.message)
   if (membersData) {
     members.value = membersData.map(m => ({
       id: m.id,
@@ -991,12 +998,13 @@ const openEditGuildModal = (guild) => {
 }
 
 const saveGuildName = async () => {
-  if (targetEditGuild.value && editingGuildName.value.trim()) {
-    const error = getWriteError(await supabase.from('guilds').update({ name: editingGuildName.value.trim() }).eq('id', targetEditGuild.value.id).select('id'))
-    if (error) return notify('修改幫會名稱失敗：' + error)
-    await fetchCloudData()
-    showGuildEditModal.value = false
-  }
+  if (!targetEditGuild.value) return
+  const name = editingGuildName.value.trim()
+  if (!name) return notify('請輸入幫會名稱！', 'warning')
+  const error = getWriteError(await supabase.from('guilds').update({ name }).eq('id', targetEditGuild.value.id).select('id'))
+  if (error) return notify('修改幫會名稱失敗：' + error)
+  await fetchCloudData()
+  showGuildEditModal.value = false
 }
 
 const deleteGuild = () => {
@@ -1234,7 +1242,7 @@ const handleFileUpload = async (e) => {
         const roleName = row['角色名'] || row['角色'] || row['A']
         const primarySchool = row['主流派'] || row['流派'] || row['B']
         const secondarySchool = row['副流派'] || row['C']
-        const positionText = row['職位'] || row['幫眾狀態'] || ''
+        const positionText = row['職位'] || row['幫眾狀態'] || row['身分'] || row['狀態'] || ''
 
         if (roleName && primarySchool) {
           const sName = String(primarySchool).trim()
@@ -1250,7 +1258,7 @@ const handleFileUpload = async (e) => {
               }
             }
 
-            const status = String(positionText).includes('學徒') ? '學徒' : '幫眾'
+            const status = ['學徒', '外援', '退幫'].find(s => String(positionText).includes(s)) || '幫眾'
             parsedMembers.push({
               name: String(roleName).trim(),
               school: sName,

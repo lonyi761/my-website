@@ -107,7 +107,7 @@
             :draggable="canEdit"
             @dragstart="canEdit && $emit('drag-start-member', m)"
             @click="$emit('open-edit-member', m)"
-            :title="canEdit ? '按住拖拽至排表，或點擊查看成員資料' : '點擊查看成員資料'"
+            :title="canEdit ? (canAddMember ? '按住拖拽至排表，或點擊編輯成員資料' : '按住拖拽至排表') : ''"
           >
             <div class="drag-card-icons-group">
               <img :src="getSchoolImgByName(m.currentSchool)" class="drag-card-icon" />
@@ -139,7 +139,7 @@
         :draggable="canEdit"
         @dragstart="canEdit && $emit('drag-start-member', m)"
         @click="$emit('open-edit-member', m)"
-        :title="canEdit ? '按住拖拽至排表，或點擊查看成員資料' : '點擊查看成員資料'"
+        :title="canEdit ? (canAddMember ? '按住拖拽至排表，或點擊編輯成員資料' : '按住拖拽至排表') : ''"
       >
         <div class="drag-card-icons-group">
           <img :src="getSchoolImgByName(m.currentSchool)" class="drag-card-icon" />

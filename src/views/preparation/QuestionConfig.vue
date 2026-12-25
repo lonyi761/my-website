@@ -6,7 +6,7 @@
         <button v-if="canEdit" class="btn-primary" @click="openQuestionModal()">+ 新增報名問題</button>
       </div>
       <p class="sub-notice">
-        維護本戶組供成員報名的表格問題，拖動左側圖標調整順序，成員報名頁面將看到這些題目。
+        維護本幫會的報名題目，拖動左側圖標調整順序。目前只提供題目管理，網站還沒有給成員填寫的報名頁面。
       </p>
     </div>
 
@@ -54,7 +54,10 @@
               <span v-else class="text-gray">—</span>
             </td>
           </tr>
-          <tr v-if="questionList.length === 0">
+          <tr v-if="questionList.length === 0 && loadError">
+            <td colspan="6" class="empty-cell">讀取報名問題失敗：{{ loadError }} <button class="btn-link" @click="loadQuestions">重試</button></td>
+          </tr>
+          <tr v-else-if="questionList.length === 0">
             <td colspan="6" class="empty-cell">{{ isLoading ? '載入中...' : (canEdit ? '暫無報名問題數據，可點右上角「新增報名問題」添加' : '暫無報名問題數據') }}</td>
           </tr>
         </tbody>
@@ -128,14 +131,14 @@
           <div class="form-row margin-t">
             <label>排序：</label>
             <div class="sort-input-group">
-              <input type="number" v-model.number="questionForm.sort_order" class="sort-num-input" />
-              <span class="type-hint-text margin-l">也可在列表中拖動調整順序</span>
+              <input type="number" min="1" v-model.number="questionForm.sort_order" class="sort-num-input" />
+              <span class="type-hint-text margin-l">排在第幾題，也可在列表中拖動調整順序</span>
             </div>
           </div>
         </div>
         <div class="modal-footer">
           <button class="btn-secondary" @click="showQuestionModal = false">取消</button>
-          <button class="btn-primary" @click="saveQuestion">保存</button>
+          <button class="btn-primary" :disabled="isSavingQuestion" @click="saveQuestion">保存</button>
         </div>
       </div>
     </div>
@@ -174,6 +177,7 @@ const props = defineProps({
 
 const questionList = ref([])
 const isLoading = ref(true)
+const loadError = ref('')
 
 const toQuestion = (row) => ({
   id: row.id,
@@ -187,6 +191,7 @@ const toQuestion = (row) => ({
 
 const loadQuestions = async () => {
   isLoading.value = true
+  loadError.value = ''
   const { data, error } = await supabase
     .from('signup_questions')
     .select('*')
@@ -194,7 +199,10 @@ const loadQuestions = async () => {
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
   isLoading.value = false
-  if (error) return notify('讀取報名問題失敗：' + error.message)
+  if (error) {
+    loadError.value = error.message
+    return notify('讀取報名問題失敗：' + error.message)
+  }
   questionList.value = (data || []).map(toQuestion)
 }
 
@@ -225,8 +233,11 @@ const onQuestionDrop = async (targetIndex) => {
   const movedItem = questionList.value.splice(questionDragIndex.value, 1)[0]
   questionList.value.splice(targetIndex, 0, movedItem)
   questionDragIndex.value = null
+  await saveOrder()
+}
 
-  // 依新順序寫回 sort_order
+// 依目前清單順序寫回 sort_order
+const saveOrder = async () => {
   const results = await Promise.all(questionList.value.map((q, i) => {
     q.sort_order = i + 1
     return supabase.from('signup_questions').update({ sort_order: i + 1 }).eq('id', q.id).select('id')
@@ -256,6 +267,9 @@ const getQuestionTypeLabel = (type) => {
   return '文本'
 }
 
+// 表單的「排序」＝排在第幾題
+const positionOf = (id) => questionList.value.findIndex(item => item.id === id) + 1
+
 const openQuestionModal = (q = null) => {
   if (q) {
     editingQuestionId.value = q.id
@@ -265,7 +279,7 @@ const openQuestionModal = (q = null) => {
       options: [...q.options],
       placeholder: q.placeholder || '',
       is_required: q.is_required,
-      sort_order: q.sort_order
+      sort_order: positionOf(q.id)
     }
   } else {
     editingQuestionId.value = null
@@ -300,14 +314,29 @@ const saveQuestion = async () => {
   }
 
   isSavingQuestion.value = true
-  const error = editingQuestionId.value
-    ? getWriteError(await supabase.from('signup_questions').update(payload).eq('id', editingQuestionId.value).select('id'))
-    : getWriteError(await supabase.from('signup_questions').insert([{ ...payload, guild_id: props.guildId, sort_order: questionList.value.length + 1 }]).select('id'))
-  isSavingQuestion.value = false
+  try {
+    const result = editingQuestionId.value
+      ? await supabase.from('signup_questions').update(payload).eq('id', editingQuestionId.value).select('id')
+      : await supabase.from('signup_questions').insert([{
+          ...payload,
+          guild_id: props.guildId,
+          sort_order: Math.max(0, ...questionList.value.map(q => q.sort_order || 0)) + 1
+        }]).select('id')
+    const error = getWriteError(result)
+    if (error) return notify('保存報名問題失敗：' + error)
 
-  if (error) return notify('保存報名問題失敗：' + error)
-  showQuestionModal.value = false
-  await loadQuestions()
+    showQuestionModal.value = false
+    await loadQuestions()
+    // 填的位置和目前不同時，移到指定的第幾題
+    const from = positionOf(result.data[0].id) - 1
+    const to = Math.min(questionList.value.length, Math.max(1, Math.round(Number(questionForm.value.sort_order)) || from + 1)) - 1
+    if (from >= 0 && from !== to) {
+      questionList.value.splice(to, 0, questionList.value.splice(from, 1)[0])
+      await saveOrder()
+    }
+  } finally {
+    isSavingQuestion.value = false
+  }
 }
 
 const deleteQuestion = (id) => {

@@ -1,5 +1,5 @@
 <template>
-  <div class="league-layout light-theme" @click="closeAllDropdowns">
+  <div class="league-layout light-theme">
     <!-- 全局頂部導航列 -->
     <Navbar 
       activeNav="league" 
@@ -25,9 +25,7 @@
 
             <select v-model="filterType" class="filter-select-sm">
               <option value="">聯賽類型</option>
-              <option value="幫會聯賽">幫會聯賽</option>
-              <option value="俱樂部比賽">俱樂部比賽</option>
-              <option value="約戰">約戰</option>
+              <option v-for="t in filterTypeOptions" :key="t" :value="t">{{ t }}</option>
             </select>
 
             <select v-model="filterParticipant" class="filter-select-sm">
@@ -40,7 +38,7 @@
               <option value="asc">最近更新（舊→新）</option>
             </select>
 
-            <button class="btn-query" @click="fetchLeaguesFromDB">查詢</button>
+            <button class="btn-query" :disabled="isLoading" title="重新讀取最新的聯賽資料（篩選與排序會直接生效，不用按）" @click="fetchLeaguesFromDB">{{ isLoading ? '讀取中...' : '重新整理' }}</button>
           </div>
         </div>
 
@@ -148,9 +146,7 @@
             <div class="form-row margin-v">
               <label><span class="req">*</span>聯賽類型：</label>
               <div class="toggle-pill-group">
-                <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '幫會聯賽' }]" @click="leagueForm.type = '幫會聯賽'">幫會聯賽</button>
-                <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '俱樂部比賽' }]" @click="leagueForm.type = '俱樂部比賽'">俱樂部比賽</button>
-                <button type="button" :class="['pill-toggle-btn', { active: leagueForm.type === '約戰' }]" @click="leagueForm.type = '約戰'">約戰</button>
+                <button v-for="t in formTypeOptions" :key="t" type="button" :class="['pill-toggle-btn', { active: leagueForm.type === t }]" @click="leagueForm.type = t">{{ t }}</button>
               </div>
             </div>
 
@@ -166,11 +162,7 @@
               <label><span class="req">*</span>開始時間：</label>
               <input type="date" v-model="leagueForm.date" class="input-field date-picker" />
               <select v-model="leagueForm.time" class="select-field margin-l">
-                <option value="20:00">20:00</option>
-                <option value="20:30">20:30</option>
-                <option value="20:45">20:45</option>
-                <option value="21:00">21:00</option>
-                <option value="21:30">21:30</option>
+                <option v-for="t in withExisting(LEAGUE_TIMES, [leagueForm.time])" :key="t" :value="t">{{ t }}</option>
               </select>
 
               <label class="margin-l-lg"><span class="req">*</span>場次數：</label>
@@ -190,14 +182,6 @@
             <div class="form-row margin-v">
               <label>備註：</label>
               <input type="text" v-model="leagueForm.notes" placeholder="選填" class="input-field flex-1" />
-            </div>
-          </div>
-
-          <div class="form-card-block margin-t">
-            <h3 class="card-section-title">報名與排表</h3>
-            <div class="form-row margin-v">
-              <label>排表展示：</label>
-              <span class="display-config-tags">全部團隊、職能、職能標籤、橙武、一線牽、錄屏</span>
             </div>
           </div>
 
@@ -310,11 +294,7 @@
             <label><span class="req">*</span>新日期：</label>
             <input type="date" v-model="copyTargetDate" class="input-field date-picker" />
             <select v-model="copyTargetTime" class="select-field margin-l">
-              <option value="20:00">20:00</option>
-              <option value="20:30">20:30</option>
-              <option value="20:45">20:45</option>
-              <option value="21:00">21:00</option>
-              <option value="21:30">21:30</option>
+              <option v-for="t in withExisting(LEAGUE_TIMES, [copyTargetTime])" :key="t" :value="t">{{ t }}</option>
             </select>
           </div>
 
@@ -352,6 +332,8 @@ import GuildStatsOverview from './league/GuildStatsOverview.vue'
 import { isBenchEntry } from './league/rosterBench'
 import { notify } from '../utils/notify'
 import { canViewGuild, canEditGuild, viewableGuilds } from '../utils/permissions'
+import { toLocalDate } from '../utils/localDate'
+import { LEAGUE_TYPES, LEAGUE_TIMES, withExisting } from '../constants/league'
 
 const username = ref('VIP')
 const userProfile = ref(null)
@@ -369,11 +351,16 @@ const filterParticipant = ref('')
 const filterSort = ref('desc')
 
 const leagueList = ref([])
+const isLoading = ref(false)
+
+const filterTypeOptions = computed(() => withExisting(LEAGUE_TYPES, leagueList.value.map(l => l.type)))
+// 編輯舊聯賽時保留它原本的類型可選
+const formTypeOptions = computed(() => withExisting(LEAGUE_TYPES, [leagueList.value.find(l => l.id === editingLeagueId.value)?.type]))
 
 const leagueForm = ref({
   type: '幫會聯賽',
   title: '',
-  date: new Date().toISOString().split('T')[0],
+  date: toLocalDate(),
   time: '20:00',
   matchesCount: 2,
   guildId: '',
@@ -389,7 +376,7 @@ const editingOpponents = ref([])
 // 複製已有 Modal 狀態
 const showCopyModal = ref(false)
 const copySourceLeagueId = ref('')
-const copyTargetDate = ref(new Date().toISOString().split('T')[0])
+const copyTargetDate = ref(toLocalDate())
 const copyTargetTime = ref('20:00')
 const copyTargetTitle = ref('')
 const isCopying = ref(false)
@@ -413,16 +400,29 @@ const getNormalizedArray = (arr, targetLen, defaultValue) => {
 }
 
 const fetchLeaguesFromDB = async () => {
+  isLoading.value = true
+  try {
+    await loadLeagues()
+  } catch (err) {
+    notify('讀取聯賽失敗：' + err.message)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const loadLeagues = async () => {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return
 
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).single()
+  const { data: profile, error: profileError } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
+  if (profileError) throw profileError
   if (profile) {
     userProfile.value = profile
     username.value = session.user.email.split('@')[0]
   }
 
-  const { data: guildsData } = await supabase.from('guilds').select('*')
+  const { data: guildsData, error: guildsError } = await supabase.from('guilds').select('*')
+  if (guildsError) throw guildsError
   if (guildsData) {
     allGuilds.value = guildsData
     if (editableGuildList.value.length > 0 && !leagueForm.value.guildId) {
@@ -431,10 +431,10 @@ const fetchLeaguesFromDB = async () => {
   }
 
   // 列表不需要整份排表（matrix_teams 很大），打開排表或複製時才另外讀取
-  const { data: rostersData } = await supabase
+  const { data: rostersData, error: rostersError } = await supabase
     .from('guild_rosters')
     .select('id, guild_id, title, type, start_time, matches_count, opponents, results, notes, updated_at')
-    .order('updated_at', { ascending: filterSort.value === 'asc' })
+  if (rostersError) throw rostersError
 
   if (rostersData) {
     leagueList.value = rostersData.map(r => {
@@ -449,6 +449,7 @@ const fetchLeaguesFromDB = async () => {
         participant: gName,
         guild: gName,
         startTime: r.start_time,
+        updatedAt: r.updated_at || '',
         matchesCount: count,
         opponents: getNormalizedArray(r.opponents, count, '未填選'),
         results: getNormalizedArray(r.results, count, '還沒出'),
@@ -465,7 +466,7 @@ const filteredLeagueList = computed(() => {
     const matchType = !filterType.value || item.type === filterType.value
     const matchParticipant = !filterParticipant.value || item.guild_id === filterParticipant.value
     return hasPermission && matchTitle && matchType && matchParticipant
-  })
+  }).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) * (filterSort.value === 'asc' ? 1 : -1))
 })
 
 // 可作為複製來源的聯賽（新聯賽建在同一幫會，需有編輯權）
@@ -512,21 +513,19 @@ const openCopyModal = () => {
   }
   copySourceLeagueId.value = copyableLeagueList.value[0].id
   copyTargetTitle.value = copyableLeagueList.value[0].title
-  copyTargetDate.value = new Date().toISOString().split('T')[0]
-  copyTargetTime.value = '20:00'
+  copyTargetDate.value = toLocalDate()
+  copyTargetTime.value = timeOf(copyableLeagueList.value[0])
   showCopyModal.value = true
 }
+
+// 聯賽的開始時間（start_time 格式為「日期 時間」）
+const timeOf = (league) => league?.startTime?.split(' ')[1] || '20:00'
 
 watch(copySourceLeagueId, (newId) => {
   const src = leagueList.value.find(l => l.id === newId)
   if (src) {
     copyTargetTitle.value = src.title
-    if (src.startTime) {
-      const parts = src.startTime.split(' ')
-      if (parts.length >= 2 && ['20:00', '20:30', '20:45', '21:00', '21:30'].includes(parts[1])) {
-        copyTargetTime.value = parts[1]
-      }
-    }
+    copyTargetTime.value = timeOf(src)
   }
 })
 
@@ -547,23 +546,30 @@ const executeCopyLeague = async () => {
       .maybeSingle()
     if (srcError || !srcRoster) throw new Error(srcError?.message || '讀取源聯賽排表失敗')
 
-    const { data: currentMembers } = await supabase
+    // 讀不到名單時不能繼續，否則會把所有人都當成已離幫而清空
+    const { data: currentMembers, error: memberError } = await supabase
       .from('guild_members')
       .select('id, name')
       .eq('guild_id', srcLeague.guild_id)
+    if (memberError) throw new Error('讀取成員名單失敗，' + memberError.message)
 
     const currentMemberIds = new Set((currentMembers || []).map(m => m.id))
-    const currentMemberNames = new Set((currentMembers || []).map(m => m.name ? m.name.trim().toLowerCase() : ''))
+    const nameKey = (m) => (m?.name || '').trim().toLowerCase()
+    const idByName = new Map((currentMembers || []).filter(nameKey).map(m => [nameKey(m), m.id]))
+    // 還在名單上的成員；刪除後重新加入的人 id 會不同，改用名單上的 id，才不會同時出現在席位與待選清單
+    const stillInGuild = (m) => {
+      if (!m) return null
+      if (currentMemberIds.has(m.id)) return m
+      const id = idByName.get(nameKey(m))
+      return id ? { ...m, id } : null
+    }
 
     const cleanMatrixTeams = JSON.parse(JSON.stringify(srcRoster.matrix_teams || []))
 
     cleanMatrixTeams.forEach(team => {
       // 候補 / 不出席席位區：候補保留 (離幫者剔除)，不出席屬單場狀態故不帶入新聯賽
       if (isBenchEntry(team)) {
-        team.substitutes = (team.substitutes || []).filter(m => {
-          const mName = m?.name ? m.name.trim().toLowerCase() : ''
-          return currentMemberIds.has(m?.id) || currentMemberNames.has(mName)
-        })
+        team.substitutes = (team.substitutes || []).map(stillInGuild).filter(Boolean)
         team.absentees = []
         return
       }
@@ -574,13 +580,10 @@ const executeCopyLeague = async () => {
               slot.id = Math.random()
               
               if (slot.assignedMember) {
-                const mId = slot.assignedMember.id
-                const mName = slot.assignedMember.name ? slot.assignedMember.name.trim().toLowerCase() : ''
-                const stillInGuild = currentMemberIds.has(mId) || currentMemberNames.has(mName)
+                slot.assignedMember = stillInGuild(slot.assignedMember)
 
                 // 若已離幫，清空該席位，但完整保留 templateConfig 席位配置
-                if (!stillInGuild) {
-                  slot.assignedMember = null
+                if (!slot.assignedMember) {
                   slot.roles = []
                   slot.jueji = ''
                   slot.qunxia = ''
@@ -631,7 +634,7 @@ const openCreateView = () => {
   leagueForm.value = {
     type: '幫會聯賽',
     title: '',
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDate(),
     time: '20:00',
     matchesCount: 2,
     guildId: editableGuildList.value[0].id,
@@ -799,7 +802,6 @@ onMounted(fetchLeaguesFromDB)
 .input-with-counter { position: relative; display: flex; align-items: center; }
 .char-count { position: absolute; right: 12px; color: var(--c-faint); font-size: 12px; }
 
-.display-config-tags { color: var(--c-muted); font-size: 13px; }
 .form-bottom-actions { display: flex; }
 .btn-large { padding: 10px 32px; font-size: 14px; border-radius: 8px; }
 

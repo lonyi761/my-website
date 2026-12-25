@@ -88,9 +88,9 @@
           <!-- 團隊標頭 -->
           <div class="team-header-row">
             <button class="team-badge-btn" @click="openTeamModal(team, tIdx)">
-              {{ team.name }} <i class="mdi mdi-pencil-outline icon-sm"></i>
+              {{ team.name }} <i v-if="canEdit" class="mdi mdi-pencil-outline icon-sm"></i>
             </button>
-            <button class="add-squad-btn" @click="addSquadToTeam(team)">+ 添加小隊</button>
+            <button v-if="canEdit" class="add-squad-btn" @click="addSquadToTeam(team)">+ 添加小隊</button>
           </div>
 
           <!-- 小隊網格 -->
@@ -100,7 +100,7 @@
               <!-- 小隊標頭 -->
               <div class="squad-card-head" @click="openSquadModal(team, squad, sIdx)">
                 <span class="squad-name-label">{{ squad.name }}<template v-if="squad.zhineng">-{{ squad.zhineng }}</template></span>
-                <i class="mdi mdi-cog-outline squad-cog-icon"></i>
+                <i v-if="canEdit" class="mdi mdi-cog-outline squad-cog-icon"></i>
               </div>
 
               <!-- 6個席位列表 -->
@@ -108,7 +108,7 @@
                 <div 
                   v-for="(slot, slotIdx) in squad.slots" 
                   :key="slot.id" 
-                  :class="['slot-card', { 'detail-mode': showDetails }]"
+                  :class="['slot-card', { 'detail-mode': showDetails, 'read-only': !canEdit }]"
                   :style="getSlotCardStyle(slot)"
                   @click="openSlotModal(team, squad, slot, slotIdx)"
                 >
@@ -146,7 +146,7 @@
                     </div>
                   </template>
 
-                  <span class="slot-remove-x" @click.stop="clearSlot(slot)">&times;</span>
+                  <span v-if="canEdit" class="slot-remove-x" @click.stop="clearSlot(slot)">&times;</span>
                 </div>
               </div>
 
@@ -509,12 +509,13 @@ const qunxiaOptions = ref([])
 const liupaiSkillOptions = ref([])
 
 const loadOptions = async () => {
-  const [{ data: roles }, { data: skills }] = await Promise.all([
+  const [{ data: roles, error: roleError }, { data: skills, error: skillError }] = await Promise.all([
     supabase.from('preparation_roles').select('name, type, is_enabled, sort_order, guild_id')
       .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true }),
     supabase.from('preparation_skills').select('content, category, is_enabled, sort_order, guild_id')
       .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true })
   ])
+  if (roleError || skillError) notify('讀取職能／技能選項失敗：' + (roleError || skillError).message)
   // 職能只看本幫會清單；技能同名時以本幫會那份為準
   personalRoleOptions.value = enabledRoleNames(roles, 'personal')
   squadRoleOptions.value = enabledRoleNames(roles, 'squad')
@@ -629,8 +630,18 @@ const enterEditor = (tpl) => {
 
 const isEditorDirty = computed(() => !!activeTemplate.value && JSON.stringify(activeTemplate.value.teams) !== savedTeamsSnapshot.value)
 
+// 有未保存的修改時先確認；切換戰備分頁、幫會或離開頁面時也會用到
+const confirmLeave = () => !props.canEdit || !isEditorDirty.value || confirm('排表模板有尚未保存的修改，確定要放棄嗎？')
+defineExpose({ confirmLeave })
+const onBeforeUnload = (e) => {
+  if (props.canEdit && isEditorDirty.value) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+
 const leaveEditor = () => {
-  if (props.canEdit && isEditorDirty.value && !confirm('排表有尚未保存的修改，確定要放棄並返回列表嗎？')) return
+  if (!confirmLeave()) return
   currentView.value = 'list'
   activeTemplate.value = null
 }
@@ -691,14 +702,18 @@ const confirmDeleteTemplate = (tpl) => {
   )
 }
 
-// 團隊/小隊新增
+// 團隊/小隊新增（上限與聯賽排表相同：5 個團隊、每團 5 個小隊）
+const MAX_TEAMS = 5
+const MAX_SQUADS = 5
 const addTeam = () => {
   const num = activeTemplate.value.teams.length + 1
+  if (num > MAX_TEAMS) return notify(`最多只能有 ${MAX_TEAMS} 個團隊（與聯賽排表相同）。`, 'warning')
   activeTemplate.value.teams.push(createEmptyTeam(`團隊 ${num}`))
 }
 
 const addSquadToTeam = (team) => {
   const squadNum = team.squads.length + 1
+  if (squadNum > MAX_SQUADS) return notify(`每個團隊最多只能有 ${MAX_SQUADS} 個小隊（與聯賽排表相同）。`, 'warning')
   team.squads.push(createEmptySquad(squadNum - 1))
 }
 
@@ -708,6 +723,7 @@ const activeTeamIndex = ref(null)
 const teamForm = ref({ name: '', desc: '' })
 
 const openTeamModal = (team, idx) => {
+  if (!props.canEdit) return
   activeTeamIndex.value = idx
   teamForm.value = { name: team.name, desc: team.desc || '' }
   showTeamModal.value = true
@@ -742,6 +758,7 @@ const activeSquadIndex = ref(null)
 const squadForm = ref({ name: '', zhineng: '', desc: '' })
 
 const openSquadModal = (team, squad, sIdx) => {
+  if (!props.canEdit) return
   activeTeamForSquad.value = team
   activeSquadIndex.value = sIdx
   squadForm.value = {
@@ -794,6 +811,7 @@ const slotForm = ref({
 })
 
 const openSlotModal = (team, squad, slot, slotIdx) => {
+  if (!props.canEdit) return
   activeTeamForSlot.value = team
   activeSquadForSlot.value = squad
   activeSlot.value = slot
@@ -908,16 +926,19 @@ const getSlotCardStyle = (slot) => {
 
 onMounted(() => {
   window.addEventListener('click', closeAllSkillDropdowns)
+  window.addEventListener('beforeunload', onBeforeUnload)
   loadTemplates()
   loadOptions()
 })
 
 onUnmounted(() => {
   window.removeEventListener('click', closeAllSkillDropdowns)
+  window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
 
 <style scoped>
+.slot-card.read-only { cursor: default; }
 .prep-header h2 { margin: 0; }
 .header-with-btn { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .sub-notice { font-size: 12px; color: var(--c-muted); line-height: 1.5; margin: 0 0 20px 0; background: var(--c-surface-2); padding: 10px 14px; border-radius: 6px; border-left: 3px solid #3b82f6; }

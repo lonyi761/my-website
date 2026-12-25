@@ -186,7 +186,9 @@ const getSlotStyle = (slot) => {
 }
 
 const getSlotRoleSummary = (slot) => {
-  if (slot.roles && slot.roles.length > 0) return slot.roles.join('、')
+  // 沒有指定時依序用成員的職能偏好、格子的職能（與表格檢視相同）
+  const roles = [slot.roles, slot.assignedMember?.rolePreference, slot.templateConfig?.roles].find(r => r?.length > 0)
+  if (roles) return roles.join('、')
   return props.canEdit ? '點擊配置職能' : '—'
 }
 

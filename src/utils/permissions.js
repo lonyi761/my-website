@@ -10,9 +10,8 @@ export const adminScope = (profile) =>
 export const isFullSuperAdmin = (profile) => isSuperAdmin(profile) && adminScope(profile) === null
 export const isScopedSuperAdmin = (profile) => isSuperAdmin(profile) && adminScope(profile) !== null
 
-// 一般帳號被指派可查看的幫會（舊資料沒有 view_guild_ids 時沿用 guild_ids／guild_id）
-const assignedViewIds = (profile) =>
-  profile.view_guild_ids || profile.guild_ids || (profile.guild_id ? [profile.guild_id] : [])
+// 一般帳號被指派可查看的幫會：查看、舊欄位 guild_ids／guild_id 都算（與資料庫 can_view_guild 相同）
+const assignedViewIds = (profile) => [...(profile.view_guild_ids || []), ...(profile.guild_ids || []), profile.guild_id]
 
 export const canViewGuild = (profile, guildId) => {
   if (!profile || !guildId) return false

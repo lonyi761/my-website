@@ -13,17 +13,14 @@
         <!-- 幫會切換：職能、排表模板、報名問題依幫會分開管理 -->
         <div class="guild-switch">
           <label class="guild-switch-label">目前幫會</label>
-          <select v-model="selectedGuildId" class="guild-switch-select" :disabled="accessibleGuildList.length === 0">
+          <select :value="selectedGuildId" class="guild-switch-select" @change="switchGuild" :disabled="accessibleGuildList.length === 0">
             <option v-for="g in accessibleGuildList" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
           <span v-if="selectedGuildId && !canEditSelectedGuild" class="guild-readonly-tag">僅可查看</span>
         </div>
 
         <ul class="sidebar-menu">
-          <li :class="{ active: currentTab === 'roles' }" @click="currentTab = 'roles'">職能管理</li>
-          <li :class="{ active: currentTab === 'skill' }" @click="currentTab = 'skill'">技能管理</li>
-          <li :class="{ active: currentTab === 'template' }" @click="currentTab = 'template'">排表模板</li>
-          <li :class="{ active: currentTab === 'faq' }" @click="currentTab = 'faq'">報名問題</li>
+          <li v-for="t in TABS" :key="t.key" :class="{ active: currentTab === t.key }" @click="switchTab(t.key)">{{ t.label }}</li>
         </ul>
       </aside>
 
@@ -34,8 +31,8 @@
         </div>
         <template v-else>
           <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
-          <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" />
-          <LineupTemplate v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
+          <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
+          <LineupTemplate ref="templateEditor" v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
           <QuestionConfig v-else-if="currentTab === 'faq'" :key="'faq_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
         </template>
       </main>
@@ -45,6 +42,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { supabase } from '../utils/supabase'
 import { canEditGuild, viewableGuilds } from '../utils/permissions'
 import Navbar from '../components/layout/Navbar.vue'
@@ -54,6 +52,13 @@ import LineupTemplate from './preparation/LineupTemplate.vue'
 import QuestionConfig from './preparation/QuestionConfig.vue'
 
 const GUILD_STORAGE_KEY = 'prep_selected_guild_id'
+
+const TABS = [
+  { key: 'roles', label: '職能管理' },
+  { key: 'skill', label: '技能管理' },
+  { key: 'template', label: '排表模板' },
+  { key: 'faq', label: '報名問題' }
+]
 
 const username = ref('')
 const currentTab = ref('roles')
@@ -66,6 +71,18 @@ const isLoaded = ref(false)
 const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
 const canEditSelectedGuild = computed(() => canEditGuild(userProfile.value, selectedGuildId.value))
+
+// 排表模板還有沒保存的修改時，切換分頁、幫會或離開本頁前先確認
+const templateEditor = ref(null)
+const canLeaveTemplate = () => templateEditor.value?.confirmLeave() ?? true
+const switchTab = (key) => {
+  if (key !== currentTab.value && canLeaveTemplate()) currentTab.value = key
+}
+const switchGuild = (event) => {
+  if (canLeaveTemplate()) selectedGuildId.value = event.target.value
+  else event.target.value = selectedGuildId.value
+}
+onBeforeRouteLeave(() => canLeaveTemplate())
 
 const readStoredGuildId = () => {
   try { return localStorage.getItem(GUILD_STORAGE_KEY) } catch { return null }
