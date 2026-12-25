@@ -16,7 +16,7 @@
         <button :class="['sub-tab-btn', { active: roleCategory === 'squad' }]" @click="roleCategory = 'squad'">小隊職能</button>
       </div>
 
-      <div class="right-actions">
+      <div v-if="canEdit" class="right-actions">
         <button class="btn-primary" @click="openRoleModal()">
           + 新增{{ roleCategory === 'personal' ? '個人' : '小隊' }}職能
         </button>
@@ -39,8 +39,9 @@
           <tr 
             v-for="(role, index) in currentRoleList" 
             :key="role.id"
-            draggable="true"
+            :draggable="canEdit"
             @dragstart="onDragStart(index)"
+            @dragend="dragIndex = null"
             @dragover.prevent
             @drop="onDrop(index)"
             :class="{ 'dragging-row': dragIndex === index }"
@@ -54,7 +55,7 @@
             <td>{{ role.desc || '—' }}</td>
             <td>
               <label class="switch">
-                <input type="checkbox" v-model="role.tagSwitch" @change="toggleTagSwitch(role)" />
+                <input type="checkbox" v-model="role.tagSwitch" :disabled="!canEdit" @change="toggleTagSwitch(role)" />
                 <span class="slider"></span>
               </label>
             </td>
@@ -70,37 +71,47 @@
               </button>
             </td>
             <td>
-              <button class="btn-link" @click="openRoleModal(role)">編輯</button>
-              <button class="btn-link text-red margin-l" @click="deleteRole(role.id)">刪除</button>
+              <template v-if="canEdit">
+                <button class="btn-link" @click="openRoleModal(role)">編輯</button>
+                <button class="btn-link text-red margin-l" @click="deleteRole(role.id)">刪除</button>
+              </template>
+              <template v-else>—</template>
             </td>
           </tr>
           <tr v-if="currentRoleList.length === 0">
-            <td colspan="6" class="empty-cell">暫無職能資料</td>
+            <td colspan="6" class="empty-cell">
+              <template v-if="isLoading">載入中...</template>
+              <template v-else-if="loadError">
+                讀取職能失敗：{{ loadError }}
+                <button class="btn-link" @click="loadRolesFromDB">重試</button>
+              </template>
+              <template v-else>暫無職能資料</template>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
 
     <!-- 職能 Modal -->
-    <div v-if="showRoleModal" class="modal-overlay" @click.self="showRoleModal = false">
+    <div v-if="showRoleModal" class="modal-overlay" @mousedown.self="showRoleModal = false">
       <div class="modal-card small-card">
         <div class="modal-header">
-          <h3>{{ editingRoleId ? '編輯職能' : '新增職能' }}</h3>
+          <h3>{{ editingRoleId ? '編輯' : '新增' }}{{ categoryLabel }}</h3>
           <span class="close-btn" @click="showRoleModal = false">&times;</span>
         </div>
         <div class="modal-body">
           <div class="form-row">
             <label><span class="req">*</span>職能名稱：</label>
-            <input type="text" v-model="roleForm.name" placeholder="請輸入職能名稱" />
+            <input type="text" v-model="roleForm.name" placeholder="請輸入職能名稱" @keydown.enter="onFormEnter" />
           </div>
           <div class="form-row">
             <label>描述：</label>
-            <input type="text" v-model="roleForm.desc" placeholder="請輸入描述" />
+            <input type="text" v-model="roleForm.desc" placeholder="請輸入描述" @keydown.enter="onFormEnter" />
           </div>
         </div>
         <div class="modal-footer">
           <button class="btn-secondary" @click="showRoleModal = false">取消</button>
-          <button class="btn-primary" @click="saveRole">確定</button>
+          <button class="btn-primary" :disabled="isSaving" @click="saveRole">{{ isSaving ? '儲存中…' : '確定' }}</button>
         </div>
       </div>
     </div>
@@ -133,7 +144,6 @@ import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
 
 const roleCategory = ref('personal')
-const currentGuildId = ref(null)
 
 // 預設 13 項個人職能
 const DEFAULT_PERSONAL_ROLES = [
@@ -169,100 +179,61 @@ const executeConfirmAction = () => {
 }
 
 // 目前幫會由戰備頁左上角的幫會切換決定
-const props = defineProps({ guildId: { type: String, default: null } })
-const fetchCurrentGuild = async () => props.guildId
+const props = defineProps({
+  guildId: { type: String, default: null },
+  canEdit: { type: Boolean, default: false }
+})
+const isLoading = ref(true)
+const loadError = ref('')
+const categoryLabel = computed(() => roleCategory.value === 'personal' ? '個人職能' : '小隊職能')
 
-// 載入職能資料並初始化預設選項
+const toRoleItem = (r) => ({
+  id: r.id,
+  name: r.name,
+  desc: r.description || '—',
+  tagSwitch: r.is_enabled !== false,
+  sortOrder: r.sort_order
+})
+
+const queryRoles = () => supabase
+  .from('preparation_roles')
+  .select('*')
+  .eq('guild_id', props.guildId)
+  .order('sort_order', { ascending: true })
+
+// 載入職能資料；讀取失敗時保留畫面上的清單並提示，不顯示無法操作的假資料
 const loadRolesFromDB = async () => {
-  const gId = await fetchCurrentGuild()
-  currentGuildId.value = gId
+  if (!props.guildId) return
+  isLoading.value = true
+  loadError.value = ''
+  try {
+    let { data, error } = await queryRoles()
+    if (error) throw error
 
-  if (!gId) {
-    initDefaultState()
-    return
+    // 只在本幫會完全沒有任何職能時（第一次使用）才寫入預設；
+    // 否則刪光某一類後，預設會在下次載入時又被加回來
+    if (data.length === 0 && props.canEdit) {
+      const defaults = (names, type) => names.map((name, idx) => ({
+        guild_id: props.guildId, name, type, description: '—', is_enabled: true, sort_order: idx + 1
+      }))
+      const { error: seedError } = await supabase.from('preparation_roles').insert([
+        ...defaults(DEFAULT_PERSONAL_ROLES, 'personal'),
+        ...defaults(DEFAULT_SQUAD_ROLES, 'squad')
+      ])
+      if (seedError) throw seedError
+      ;({ data, error } = await queryRoles())
+      if (error) throw error
+    }
+
+    personalRoleList.value = data.filter(r => r.type === 'personal').map(toRoleItem)
+    squadRoleList.value = data.filter(r => r.type === 'squad').map(toRoleItem)
+  } catch (err) {
+    console.error('讀取職能失敗:', err)
+    loadError.value = err.message || '請稍後再試'
+    notify('讀取職能失敗：' + loadError.value)
+  } finally {
+    isLoading.value = false
   }
-
-  const { data, error } = await supabase
-    .from('preparation_roles')
-    .select('*')
-    .eq('guild_id', gId)
-    .order('sort_order', { ascending: true })
-
-  if (error) {
-    console.error('查詢 preparation_roles 失敗，可能未建立資料庫:', error)
-    initDefaultState()
-    return
-  }
-
-  const dbPersonal = (data || []).filter(r => r.type === 'personal')
-  const dbSquad = (data || []).filter(r => r.type === 'squad')
-
-  // 只在本幫會完全沒有任何職能時（第一次使用）才寫入預設；
-  // 否則刪光某一類後，預設會在下次載入時又被加回來
-  const firstUse = dbPersonal.length === 0 && dbSquad.length === 0
-
-  // 若個人職能無紀錄，自動寫入預設值至 DB
-  if (firstUse) {
-    const initPersonal = DEFAULT_PERSONAL_ROLES.map((name, idx) => ({
-      guild_id: gId,
-      name,
-      type: 'personal',
-      description: '—',
-      is_enabled: true,
-      sort_order: idx + 1
-    }))
-    await supabase.from('preparation_roles').insert(initPersonal)
-  }
-
-  // 若小隊職能無紀錄，自動寫入預設值至 DB
-  if (firstUse) {
-    const initSquad = DEFAULT_SQUAD_ROLES.map((name, idx) => ({
-      guild_id: gId,
-      name,
-      type: 'squad',
-      description: '—',
-      is_enabled: true,
-      sort_order: idx + 1
-    }))
-    await supabase.from('preparation_roles').insert(initSquad)
-  }
-
-  // 重新從 DB 拉取最新列表（取得真正的資料庫 UUID）
-  const { data: latestData } = await supabase
-    .from('preparation_roles')
-    .select('*')
-    .eq('guild_id', gId)
-    .order('sort_order', { ascending: true })
-
-  if (latestData && latestData.length > 0) {
-    personalRoleList.value = latestData.filter(r => r.type === 'personal').map(r => ({
-      id: r.id,
-      name: r.name,
-      desc: r.description || '—',
-      tagSwitch: r.is_enabled !== false,
-      sortOrder: r.sort_order
-    }))
-
-    squadRoleList.value = latestData.filter(r => r.type === 'squad').map(r => ({
-      id: r.id,
-      name: r.name,
-      desc: r.description || '—',
-      tagSwitch: r.is_enabled !== false,
-      sortOrder: r.sort_order
-    }))
-  } else {
-    personalRoleList.value = []
-    squadRoleList.value = []
-  }
-}
-
-const initDefaultState = () => {
-  personalRoleList.value = DEFAULT_PERSONAL_ROLES.map((name, idx) => ({
-    id: `def_p_${idx}`, name, desc: '—', tagSwitch: true, sortOrder: idx + 1
-  }))
-  squadRoleList.value = DEFAULT_SQUAD_ROLES.map((name, idx) => ({
-    id: `def_s_${idx}`, name, desc: '—', tagSwitch: true, sortOrder: idx + 1
-  }))
 }
 
 const currentRoleList = computed(() => {
@@ -273,29 +244,29 @@ const currentRoleList = computed(() => {
 const dragIndex = ref(null)
 const onDragStart = (index) => { dragIndex.value = index }
 const onDrop = async (targetIndex) => {
-  if (dragIndex.value === null || dragIndex.value === targetIndex) return
+  if (!props.canEdit || dragIndex.value === null || dragIndex.value === targetIndex) return
   const list = currentRoleList.value
   const movedItem = list.splice(dragIndex.value, 1)[0]
   list.splice(targetIndex, 0, movedItem)
   dragIndex.value = null
 
-  if (currentGuildId.value) {
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i]
-      if (item.id && !String(item.id).startsWith('def_')) {
-        await supabase.from('preparation_roles').update({ sort_order: i + 1 }).eq('id', item.id)
-      }
-    }
+  const results = await Promise.all(list.map((item, i) =>
+    supabase.from('preparation_roles').update({ sort_order: i + 1 }).eq('id', item.id).select('id')
+  ))
+  const error = results.map(getWriteError).find(Boolean)
+  if (error) {
+    notify('排序儲存失敗：' + error)
+    await loadRolesFromDB()
+    return
   }
+  list.forEach((item, i) => { item.sortOrder = i + 1 })
 }
 
 const toggleTagSwitch = async (role) => {
-  if (role.id && !String(role.id).startsWith('def_')) {
-    const error = getWriteError(await supabase.from('preparation_roles').update({ is_enabled: role.tagSwitch }).eq('id', role.id).select('id'))
-    if (error) {
-      role.tagSwitch = !role.tagSwitch
-      notify('切換失敗：' + error)
-    }
+  const error = getWriteError(await supabase.from('preparation_roles').update({ is_enabled: role.tagSwitch }).eq('id', role.id).select('id'))
+  if (error) {
+    role.tagSwitch = !role.tagSwitch
+    notify('切換失敗：' + error)
   }
 }
 
@@ -314,74 +285,59 @@ const openRoleModal = (role = null) => {
   showRoleModal.value = true
 }
 
+// 用輸入法選字時按的 Enter 不算送出
+const onFormEnter = (e) => { if (!e.isComposing) saveRole() }
+
 // 確定保存（寫入 Supabase 並檢測 SQL 錯誤）
+const isSaving = ref(false)
 const saveRole = async () => {
+  if (!props.canEdit || isSaving.value) return
   const name = roleForm.value.name.trim()
   if (!name) return notify('請輸入職能名稱！')
-  const desc = roleForm.value.desc.trim() || '—'
-
-  const gId = currentGuildId.value || await fetchCurrentGuild()
-
-  if (!gId) {
-    notify('尚無可用的幫會，請先在「成員」頁面新增或選擇幫會！')
-    return
+  const description = roleForm.value.desc.trim() || '—'
+  const list = currentRoleList.value
+  if (list.some(r => r.name === name && r.id !== editingRoleId.value)) {
+    return notify(`${categoryLabel.value}「${name}」已存在，請換一個名稱。`, 'warning')
   }
 
-  if (editingRoleId.value && !String(editingRoleId.value).startsWith('def_')) {
-    // 編輯已有資料
-    const error = getWriteError(await supabase
-      .from('preparation_roles')
-      .update({ name, description: desc })
-      .eq('id', editingRoleId.value)
-      .select('id'))
+  isSaving.value = true
+  try {
+    const isEdit = !!editingRoleId.value
+    const error = getWriteError(isEdit
+      ? await supabase.from('preparation_roles').update({ name, description }).eq('id', editingRoleId.value).select('id')
+      : await supabase.from('preparation_roles').insert([{
+          guild_id: props.guildId,
+          type: roleCategory.value,
+          name,
+          description,
+          is_enabled: true,
+          // 刪除過項目後筆數會小於最大排序，用最大值 +1 才會排在最後
+          sort_order: Math.max(0, ...list.map(r => r.sortOrder || 0)) + 1
+        }]).select('id'))
+    if (error) return notify((isEdit ? '更新失敗：' : '新增失敗：') + error)
 
-    if (error) {
-      notify('更新失敗：' + error)
-      return
-    }
-  } else {
-    // 新增資料
-    const list = currentRoleList.value
-    const { error } = await supabase
-      .from('preparation_roles')
-      .insert([{
-        guild_id: gId,
-        type: roleCategory.value,
-        name,
-        description: desc,
-        is_enabled: true,
-        sort_order: list.length + 1
-      }])
-
-    if (error) {
-      notify('新增失敗：' + error.message)
-      return
-    }
+    showRoleModal.value = false
+    await loadRolesFromDB() // 重新載入最新雲端資料
+  } finally {
+    isSaving.value = false
   }
-
-  showRoleModal.value = false
-  await loadRolesFromDB() // 重新載入最新雲端資料
 }
 
 const deleteRole = (id) => {
-  const list = currentRoleList.value
-  const target = list.find(r => r.id === id)
-  const targetName = target ? target.name : ''
-  const categoryName = roleCategory.value === 'personal' ? '個人職能' : '小隊職能'
+  const targetName = currentRoleList.value.find(r => r.id === id)?.name || ''
+  const type = roleCategory.value
 
   triggerConfirmModal(
-    `刪除${categoryName}`,
-    `確定要刪除${categoryName}「${targetName}」嗎？刪除後無法恢復。`,
+    `刪除${categoryLabel.value}`,
+    `確定要刪除${categoryLabel.value}「${targetName}」嗎？刪除後無法恢復。`,
     async () => {
-      if (id && !String(id).startsWith('def_')) {
-        const error = getWriteError(await supabase.from('preparation_roles').delete().eq('id', id).select('id'))
-        if (error) {
-          notify('刪除失敗：' + error)
-          return
-        }
-        // 預設職能另有一份跨幫會共用的同名資料，不一起刪的話排表等選單仍會出現
+      const error = getWriteError(await supabase.from('preparation_roles').delete().eq('id', id).select('id'))
+      if (error) return notify('刪除失敗：' + error)
+      // 個人職能另有一份跨幫會共用的同名資料，不一起刪的話排表等選單仍會出現；
+      // 小隊職能的選單只看本幫會清單，不需要（也不該）動到其他幫會共用的資料
+      if (type === 'personal') {
         await supabase.from('preparation_roles').delete()
-          .is('guild_id', null).eq('type', roleCategory.value).eq('name', targetName)
+          .is('guild_id', null).eq('type', type).eq('name', targetName)
       }
       await loadRolesFromDB()
     }
@@ -402,6 +358,7 @@ onMounted(loadRolesFromDB)
 .sub-tab-btn.active { color: var(--c-primary-text); font-weight: bold; }
 .sub-tab-btn.active::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: #2563eb; }
 .btn-primary { background: #3b82f6; color: white; border: none; padding: 6px 14px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.btn-primary:disabled { opacity: 0.6; cursor: default; }
 .btn-primary.btn-red { background: #ef4444; }
 .btn-secondary { background: var(--c-surface-3); color: var(--c-text-2); border: 1px solid var(--c-border-strong); padding: 6px 14px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .btn-link { background: none; border: none; color: #3b82f6; cursor: pointer; font-size: 12px; }

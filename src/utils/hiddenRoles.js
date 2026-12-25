@@ -38,16 +38,18 @@ export const toggleRoleHidden = (type, name) => {
 
 /**
  * 選單要列出的選項：去掉已隱藏的，但目前已選中的一定保留（才能取消）。
+ * 已選中的職能若後來被改名、停用或刪除，也會補在最後，否則下拉選單會變成空白。
  * @param {string[]} options 全部選項
  * @param {string[]|string} selected 目前已選的值
  * @param {'personal'|'squad'} type
  */
 export const pickRoles = (options, selected = [], type = 'personal') => {
-  if (showHiddenRoles.value) return options
+  const keep = (Array.isArray(selected) ? selected : [selected]).filter(Boolean)
+  const missing = keep.filter(n => !options.includes(n))
+  const all = missing.length ? [...options, ...new Set(missing)] : options
   const hidden = hiddenRoles.value[type] || []
-  if (!hidden.length) return options
-  const keep = Array.isArray(selected) ? selected : (selected ? [selected] : [])
-  return options.filter(n => !hidden.includes(n) || keep.includes(n))
+  if (showHiddenRoles.value || !hidden.length) return all
+  return all.filter(n => !hidden.includes(n) || keep.includes(n))
 }
 
 export const hiddenCountIn = (options, type = 'personal') => {
