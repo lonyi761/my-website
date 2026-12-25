@@ -156,7 +156,7 @@
                   class="dropdown-item"
                   @click="applyRosterTemplate(tpl)"
                 >
-                  {{ tpl.name }}
+                  {{ tpl.name }}<template v-if="tpl.guildName">（{{ tpl.guildName }}）</template>
                 </div>
                 <div v-if="templateOptions.length === 0" class="dropdown-item dropdown-empty">
                   尚無模板，請到「戰備 → 排表模板」建立
@@ -1401,7 +1401,7 @@ import RosterTableView from './components/RosterTableView.vue'
 import RosterBenchZone from './components/RosterBenchZone.vue'
 import { createEmptyBench, splitBenchFromTeams, mergeBenchIntoTeams } from './rosterBench'
 import { notify } from '../../utils/notify'
-import { enabledRoleNames, enabledSkillNames } from '../../utils/prepOptions'
+import { ROLES, SKILLS, loadOptions as loadPrepOptions, linkedGuildsOf } from '../../utils/prepStore'
 import { theme } from '../../utils/theme'
 import { canEditGuild } from '../../utils/permissions'
 import { uniqueList } from '../../utils/uniqueList'
@@ -1452,22 +1452,12 @@ const showTemplateDropdown = ref(false)
 const appliedTemplateName = ref('')
 const activeSkillDropdown = ref(null)
 
-// 新版 13 項個人與 5 項小隊職能預設
-const DEFAULT_PERSONAL_ROLES = [
-  '保鑣', '埋頭猛拆', '塔仇御鐵', '潮砲', '奶絕奶',
-  '增益奶', '輔潮', '燒屍體', '騰龍合軸', '拆塔指揮',
-  '保鑣指揮', '防守指揮', '點殺'
-]
-const DEFAULT_SQUAD_ROLES = ['保鑣隊', '拆塔隊', '塔前隊', '塔後隊', '防守隊']
-const DEFAULT_JUEJI = ['太極圖', '奶絕', '鈞天浩意', '蝶舞清夢', '花縈凌波', '九天雷引', '冰火絕滅', '昀光神劍', '大鬧天宮', '劍魂沖霄', '天遁白虹', '殘心三絕劍', '九靈本家絕', '騰龍躍淵']
-const DEFAULT_QUNXIA = ['咚咚跳台', '冰牆', '風雪載圖。同歸', '不攻', '雲影濯香', '潮傾浪野', '清弦鳴絕', '不動禪心', '四大皆空', '心眼無量', '猿戲功', '流月無痕']
-const DEFAULT_LIUPAI = ['約定', '山盟', '清泉', '鐵壁', '碧海靈佑']
-
-const personalRoleOptions = ref([...DEFAULT_PERSONAL_ROLES])
-const squadRoleOptions = ref([...DEFAULT_SQUAD_ROLES])
-const juejiOptions = ref([...DEFAULT_JUEJI])
-const qunxiaOptions = ref([...DEFAULT_QUNXIA])
-const liupaiSkillOptions = ref([...DEFAULT_LIUPAI])
+// 職能、技能選項與該幫會的「職能管理」「技能管理」一致
+const personalRoleOptions = ref([...ROLES.defaults.personal])
+const squadRoleOptions = ref([...ROLES.defaults.squad])
+const juejiOptions = ref([...SKILLS.defaults.jueji])
+const qunxiaOptions = ref([...SKILLS.defaults.qunxia])
+const liupaiSkillOptions = ref([...SKILLS.defaults.liupai])
 
 // Modals State
 const showExportModal = ref(false)
@@ -2031,40 +2021,36 @@ const getRowSchoolBgStyle = (schoolName) => {
   return { backgroundColor: bg }
 }
 
-const fetchRoleOptions = async (guildId) => {
-  let rQuery = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
-  if (guildId) rQuery = rQuery.or(`guild_id.eq.${guildId},guild_id.is.null`)
-  const { data: rData, error } = await rQuery
-  if (error) return console.warn('載入職能選項失敗，沿用目前的選項:', error)
-
-  if (rData && rData.length > 0) {
-    // 本幫會有自己的設定時只看本幫會清單（即使全部停用），沒有才用共用或內建預設
-    if (rData.some(r => r.type === 'personal' || r.guild_id != null)) personalRoleOptions.value = enabledRoleNames(rData, 'personal')
-    if (rData.some(r => r.type === 'squad' || r.guild_id != null)) squadRoleOptions.value = enabledRoleNames(rData, 'squad')
+const fetchOptions = async (guildId) => {
+  const [roles, skills] = await Promise.all([loadPrepOptions(ROLES, guildId), loadPrepOptions(SKILLS, guildId)])
+  if (roles.error || skills.error) console.warn('載入職能／技能選項失敗，沿用目前的選項:', roles.error || skills.error)
+  if (roles.options) {
+    personalRoleOptions.value = roles.options.personal
+    squadRoleOptions.value = roles.options.squad
+  }
+  if (skills.options) {
+    juejiOptions.value = skills.options.jueji
+    qunxiaOptions.value = skills.options.qunxia
+    liupaiSkillOptions.value = skills.options.liupai
   }
 }
 
-// 打開要選職能的視窗時重新讀取，別人（或其他分頁）剛新增的職能不用重新整理就選得到
-const refreshRoleOptions = () => fetchRoleOptions(currentGuildId.value).catch(err => console.warn('更新職能選項失敗:', err))
+// 打開要選職能、技能的視窗時重新讀取，別人（或其他分頁）剛新增的不用重新整理就選得到
+const refreshOptions = () => fetchOptions(currentGuildId.value).catch(err => console.warn('更新職能／技能選項失敗:', err))
 
-const fetchPrepDataFromDB = async (guildId) => {
+// 排表模板：本幫會與連動幫會的都能套用
+const fetchTemplates = async (guildId, guilds) => {
+  if (!guildId) return
+  const linked = linkedGuildsOf(guilds, guildId)
+  const { data, error } = await supabase.from('lineup_templates').select('id, guild_id, name, teams')
+    .in('guild_id', [guildId, ...linked.map(g => g.id)]).order('updated_at', { ascending: false })
+  if (error) return console.warn('載入排表模板失敗:', error)
+  templateOptions.value = data.map(t => ({ ...t, guildName: linked.find(g => g.id === t.guild_id)?.name || '' }))
+}
+
+const fetchPrepDataFromDB = async (guildId, guilds) => {
   try {
-    await fetchRoleOptions(guildId)
-
-    let sQuery = supabase.from('preparation_skills').select('*').order('sort_order', { ascending: true })
-    if (guildId) sQuery = sQuery.or(`guild_id.eq.${guildId},guild_id.is.null`)
-    const { data: skData } = await sQuery
-
-    if (skData && skData.length > 0) {
-      const has = (c) => skData.some(s => s.category === c)
-      if (has('jueji')) juejiOptions.value = enabledSkillNames(skData, 'jueji')
-      if (has('qunxia')) qunxiaOptions.value = enabledSkillNames(skData, 'qunxia')
-      if (has('liupai')) liupaiSkillOptions.value = enabledSkillNames(skData, 'liupai')
-    }
-    const { data: tplData } = guildId
-      ? await supabase.from('lineup_templates').select('id, name, teams').eq('guild_id', guildId).order('updated_at', { ascending: false })
-      : { data: [] }
-    templateOptions.value = tplData || []
+    await Promise.all([fetchOptions(guildId), fetchTemplates(guildId, guilds)])
   } catch (err) {
     console.warn('載入戰備資料備用:', err)
   }
@@ -2102,7 +2088,7 @@ const fetchRosterDataFromDB = async () => {
 
   currentGuildId.value = targetGuildId
 
-  await fetchPrepDataFromDB(targetGuildId)
+  await fetchPrepDataFromDB(targetGuildId, guildsData)
 
   const memberError = await fetchGuildMembersFromDB()
   if (memberError) throw new Error(memberError)
@@ -2812,7 +2798,7 @@ const selectMode = ref(false)
 const selectedSlotIds = ref([])
 const showBulkAssignModal = ref(false)
 watch(() => showSlotInfoModal.value || showSlotConfigModal.value || showBatchEditModal.value || showBulkAssignModal.value ||
-  showMemberEditModal.value || showAddMemberModal.value || showEditTeamModal.value, (open) => { if (open) refreshRoleOptions() }, { flush: 'post' })
+  showMemberEditModal.value || showAddMemberModal.value || showEditTeamModal.value, (open) => { if (open) refreshOptions() }, { flush: 'post' })
 const bulkForm = ref({ roles: [], clearRoles: false, jueji: '', qunxia: [], zhuangbei: [] })
 
 const selectedSlots = computed(() => selectedSlotIds.value.map(findSlotById).filter(Boolean))

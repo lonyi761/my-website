@@ -6,7 +6,7 @@
         <button v-if="canEdit" class="btn-primary" @click="openSkillModal()">+ 新增技能</button>
       </div>
       <p class="sub-notice">
-        按 <strong>絕技 / 群俠百家 / 流派技能</strong> 三類分別維護本用戶組的技能詞條；這裡維護的內容會作為成員彈窗、排表批量編輯等位置的下拉候選。切換頁籤互不影響，每條記錄在同組同類型下按內容唯一去重。
+        按 <strong>絕技 / 群俠百家 / 流派技能</strong> 三類分別維護本幫會的技能；這裡的內容會作為排表、批量編輯、排表模板的下拉選項，只影響本幫會與連動的幫會。
       </p>
     </div>
 
@@ -137,29 +137,23 @@ import { ref, computed, onMounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
+import { SKILLS, loadOrSeedRows, saveInGuilds, deleteInGuilds, reorderInGuilds } from '../../utils/prepStore'
 
-// 目前幫會由戰備頁左上角的幫會切換決定；新增的技能是跨幫會共用（guild_id 為空）
+// 目前幫會由戰備頁左上角的幫會切換決定
 const props = defineProps({
   guildId: { type: String, default: null },
-  canEdit: { type: Boolean, default: false }
+  canEdit: { type: Boolean, default: false },
+  // 連動且有編輯權的幫會 id，修改時一起更新
+  linkedIds: { type: Array, default: () => [] }
 })
 
-const CATEGORY_LABELS = { jueji: '絕技', qunxia: '群俠百家', liupai: '流派技能' }
-
-// 第一次使用時寫入的預設技能
-const DEFAULT_SKILLS = {
-  jueji: [
-    '太極圖', '奶絕', '鈞天浩意', '蝶舞清夢', '花縈凌波',
-    '九天雷引', '冰火絕滅', '昀光神劍', '大鬧天宮', '劍魂沖霄',
-    '天遁白虹', '殘心三絕劍', '九靈本家絕', '騰龍躍淵'
-  ],
-  qunxia: [
-    '咚咚跳台', '冰牆', '風雪載圖。同歸', '不攻', '雲影濯香',
-    '潮傾浪野', '清弦鳴絕', '不動禪心', '四大皆空', '心眼無量',
-    '猿戲功', '流月無痕'
-  ],
-  liupai: ['約定', '山盟', '清泉', '鐵壁', '碧海靈佑']
+// 本幫會已經成功後才套用到連動幫會，失敗時只提示
+const applyToLinked = async (action) => {
+  const error = await action(props.linkedIds)
+  if (error) notify('本幫會已更新，但連動幫會更新失敗：' + (error.message || error))
 }
+
+const CATEGORY_LABELS = { jueji: '絕技', qunxia: '群俠百家', liupai: '流派技能' }
 
 const skillCategory = ref('jueji')
 const searchSkillQuery = ref('')
@@ -174,32 +168,13 @@ const formatTime = (value) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// 本幫會專屬＋跨幫會共用 (guild_id 為空)
-const inScope = (q) => props.guildId
-  ? q.or(`guild_id.eq.${props.guildId},guild_id.is.null`)
-  : q.is('guild_id', null)
-const querySkills = () => inScope(supabase.from('preparation_skills').select('*')).order('sort_order', { ascending: true })
-
 // 讀取失敗時顯示原因與「重試」，不顯示無法操作的假資料
 const loadSkillsFromDB = async () => {
+  if (!props.guildId) return
   isLoading.value = true
   loadError.value = ''
   try {
-    let { data, error } = await querySkills()
-    if (error) throw error
-
-    // 只在完全沒有任何技能時（第一次使用）才寫入預設；否則刪光某一類後，預設會在下次載入時又被加回來
-    if (data.length === 0 && props.guildId && props.canEdit) {
-      const { error: seedError } = await supabase.from('preparation_skills').insert(
-        Object.entries(DEFAULT_SKILLS).flatMap(([category, list]) => list.map((content, idx) => ({
-          guild_id: props.guildId, category, content, is_enabled: true, sort_order: idx + 1
-        })))
-      )
-      if (seedError) throw seedError
-      ;({ data, error } = await querySkills())
-      if (error) throw error
-    }
-    skillRows.value = data
+    skillRows.value = await loadOrSeedRows(SKILLS, props.guildId, props.canEdit)
   } catch (err) {
     console.error('讀取技能失敗:', err)
     loadError.value = err.message || '請稍後再試'
@@ -209,7 +184,7 @@ const loadSkillsFromDB = async () => {
   }
 }
 
-// 同一個技能可能有本幫會與共用兩份，畫面只顯示一筆（新增、改名、刪除、排序都會處理每一份）
+// 同名的舊重複資料只顯示一筆（改名、刪除、排序會處理每一筆）
 const currentSkillList = computed(() => {
   const seen = new Set()
   return skillRows.value
@@ -229,8 +204,8 @@ const filteredSkillList = computed(() => {
 
 const skillCategoryLabel = computed(() => CATEGORY_LABELS[skillCategory.value])
 
-// 同分類、同名稱在本幫會與共用中的所有資料列
-const sameSkillRows = (q, category, content) => inScope(q.eq('category', category).eq('content', content))
+// 本幫會同分類、同名稱的所有資料列
+const sameSkillRows = (q, category, content) => q.eq('guild_id', props.guildId).eq('category', category).eq('content', content)
 
 // 拖拽排序。搜尋時只看得到部分項目，位置對不上，所以不能排序
 const canSort = computed(() => props.canEdit && !searchSkillQuery.value.trim())
@@ -257,8 +232,9 @@ const onSkillDrop = async (targetIndex) => {
   const error = results.map(getWriteError).find(Boolean)
   if (error) {
     notify('排序儲存失敗：' + error)
-    await loadSkillsFromDB()
+    return loadSkillsFromDB()
   }
+  await applyToLinked(ids => reorderInGuilds(SKILLS, ids, category, names))
 }
 
 const showSkillModal = ref(false)
@@ -292,16 +268,24 @@ const saveSkill = async () => {
   isSaving.value = true
   try {
     const orders = skillRows.value.filter(s => s.category === category).map(s => s.sort_order || 0)
+    const sort_order = Math.max(0, ...orders) + 1
+    const updated_at = new Date().toISOString()
     const error = getWriteError(isEdit
-      ? await sameSkillRows(supabase.from('preparation_skills').update({ content, updated_at: new Date().toISOString() }), category, editingOldContent.value).select('id')
+      ? await sameSkillRows(supabase.from('preparation_skills').update({ content, updated_at }), category, editingOldContent.value).select('id')
       : await supabase.from('preparation_skills').insert([{
-          guild_id: null, // 跨幫會共用
+          guild_id: props.guildId,
           category,
           content,
           is_enabled: true,
-          sort_order: Math.max(0, ...orders) + 1
+          sort_order
         }]).select('id'))
     if (error) return notify((isEdit ? '更新失敗：' : '新增失敗：') + error)
+    await applyToLinked(ids => saveInGuilds(SKILLS, ids, category, {
+      name: content,
+      oldName: isEdit ? editingOldContent.value : null,
+      fields: isEdit ? { updated_at } : {},
+      insertFields: { sort_order }
+    }))
 
     showSkillModal.value = false
     await loadSkillsFromDB()
@@ -334,14 +318,12 @@ const deleteSkill = ({ content }) => {
   const category = skillCategory.value
   triggerConfirmModal(
     '刪除技能',
-    `確定要刪除${skillCategoryLabel.value}「${content}」嗎？跨幫會共用的那份也會一起刪除，刪除後無法恢復。`,
+    `確定要刪除${skillCategoryLabel.value}「${content}」嗎？${props.linkedIds.length ? '連動幫會的同名技能也會一起刪除。' : ''}刪除後無法恢復。`,
     async () => {
       const error = getWriteError(await sameSkillRows(supabase.from('preparation_skills').delete(), category, content).select('id'))
       if (error) return notify('刪除失敗：' + error)
+      await applyToLinked(ids => deleteInGuilds(SKILLS, ids, category, content))
       await loadSkillsFromDB()
-      if (skillRows.value.some(s => s.category === category && s.content === content)) {
-        notify(`「${content}」還有部分資料沒有權限刪除，請聯絡總管理員。`)
-      }
     }
   )
 }

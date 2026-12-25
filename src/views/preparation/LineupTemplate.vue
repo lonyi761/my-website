@@ -33,12 +33,12 @@
           <tbody>
             <tr v-for="(tpl, idx) in filteredTemplates" :key="tpl.id">
               <td>{{ idx + 1 }}</td>
-              <td class="font-bold text-blue clickable-title" @click="enterEditor(tpl)">{{ tpl.name }}</td>
+              <td class="font-bold text-blue clickable-title" @click="enterEditor(tpl)">{{ tpl.name }}<span v-if="tpl.guildName" class="tpl-guild-tag" title="來自連動的幫會">{{ tpl.guildName }}</span></td>
               <td class="text-gray">{{ tpl.desc || '—' }}</td>
               <td class="text-gray">{{ tpl.updatedAt }}</td>
               <td>
-                <button class="btn-link" @click="enterEditor(tpl)">{{ canEdit ? '編輯排表' : '查看排表' }}</button>
-                <template v-if="canEdit">
+                <button class="btn-link" @click="enterEditor(tpl)">{{ tpl.canEdit ? '編輯排表' : '查看排表' }}</button>
+                <template v-if="tpl.canEdit">
                   <button class="btn-link margin-l" @click="openTemplateModal(tpl)">修改</button>
                   <button class="btn-link text-red margin-l" @click="confirmDeleteTemplate(tpl)">刪除</button>
                 </template>
@@ -58,7 +58,7 @@
         <div class="back-title-group">
           <button class="btn-back" @click="leaveEditor">&lt; 返回列表</button>
           <span class="editing-tpl-name">{{ activeTemplate.name }}</span>
-          <span v-if="!canEdit" class="readonly-tag">僅可查看</span>
+          <span v-if="!canEditActive" class="readonly-tag">僅可查看</span>
           <span v-else-if="isEditorDirty" class="unsaved-tag">尚未保存</span>
         </div>
 
@@ -72,7 +72,7 @@
             </label>
           </div>
 
-          <template v-if="canEdit">
+          <template v-if="canEditActive">
             <button class="btn-secondary margin-l" @click="addTeam">+ 添加團隊</button>
             <button class="btn-primary margin-l" :disabled="isSavingTeams || !isEditorDirty" @click="saveTemplateTeams">
               {{ isSavingTeams ? '保存中...' : '保存排表' }}
@@ -88,9 +88,9 @@
           <!-- 團隊標頭 -->
           <div class="team-header-row">
             <button class="team-badge-btn" @click="openTeamModal(team, tIdx)">
-              {{ team.name }} <i v-if="canEdit" class="mdi mdi-pencil-outline icon-sm"></i>
+              {{ team.name }} <i v-if="canEditActive" class="mdi mdi-pencil-outline icon-sm"></i>
             </button>
-            <button v-if="canEdit" class="add-squad-btn" @click="addSquadToTeam(team)">+ 添加小隊</button>
+            <button v-if="canEditActive" class="add-squad-btn" @click="addSquadToTeam(team)">+ 添加小隊</button>
           </div>
 
           <!-- 小隊網格 -->
@@ -100,7 +100,7 @@
               <!-- 小隊標頭 -->
               <div class="squad-card-head" @click="openSquadModal(team, squad, sIdx)">
                 <span class="squad-name-label">{{ squad.name }}<template v-if="squad.zhineng">-{{ squad.zhineng }}</template></span>
-                <i v-if="canEdit" class="mdi mdi-cog-outline squad-cog-icon"></i>
+                <i v-if="canEditActive" class="mdi mdi-cog-outline squad-cog-icon"></i>
               </div>
 
               <!-- 6個席位列表 -->
@@ -108,7 +108,7 @@
                 <div 
                   v-for="(slot, slotIdx) in squad.slots" 
                   :key="slot.id" 
-                  :class="['slot-card', { 'detail-mode': showDetails, 'read-only': !canEdit }]"
+                  :class="['slot-card', { 'detail-mode': showDetails, 'read-only': !canEditActive }]"
                   :style="getSlotCardStyle(slot)"
                   @click="openSlotModal(team, squad, slot, slotIdx)"
                 >
@@ -146,7 +146,7 @@
                     </div>
                   </template>
 
-                  <span v-if="canEdit" class="slot-remove-x" @click.stop="clearSlot(slot)">&times;</span>
+                  <span v-if="canEditActive" class="slot-remove-x" @click.stop="clearSlot(slot)">&times;</span>
                 </div>
               </div>
 
@@ -476,18 +476,19 @@
 <script setup>
 import HiddenRolesToggle from '../../components/HiddenRolesToggle.vue'
 import { pickRoles } from '../../utils/hiddenRoles'
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
-import { uniqueList } from '../../utils/uniqueList'
-import { enabledRoleNames, enabledSkillNames } from '../../utils/prepOptions'
+import { ROLES, SKILLS, loadOptions as loadPrepOptions } from '../../utils/prepStore'
 import { TEMPLATE_SCHOOLS, schoolBgMap, getSchoolImg } from '../../constants/schools'
 
 // 排表模板依幫會存在 lineup_templates 資料表；排表頁可直接套用
 const props = defineProps({
   guildId: { type: String, required: true },
-  canEdit: { type: Boolean, default: false }
+  canEdit: { type: Boolean, default: false },
+  // 連動的幫會：排表模板互相通用（能不能改仍看該幫會的編輯權）
+  linkedGuilds: { type: Array, default: () => [] }
 })
 
 const currentView = ref('list')
@@ -501,7 +502,7 @@ const getSchoolImgByName = (schoolName) => {
   return found ? getSchoolImg(found.file) : ''
 }
 
-// 職能、技能選項讀取戰備頁「職能管理」「技能管理」的設定（含跨幫會共用項目）
+// 職能、技能選項與戰備頁「職能管理」「技能管理」一致
 const personalRoleOptions = ref([])
 const squadRoleOptions = ref([])
 const juejiOptions = ref([])
@@ -509,19 +510,18 @@ const qunxiaOptions = ref([])
 const liupaiSkillOptions = ref([])
 
 const loadOptions = async () => {
-  const [{ data: roles, error: roleError }, { data: skills, error: skillError }] = await Promise.all([
-    supabase.from('preparation_roles').select('name, type, is_enabled, sort_order, guild_id')
-      .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true }),
-    supabase.from('preparation_skills').select('content, category, is_enabled, sort_order, guild_id')
-      .or(`guild_id.eq.${props.guildId},guild_id.is.null`).order('sort_order', { ascending: true })
-  ])
-  if (roleError || skillError) notify('讀取職能／技能選項失敗：' + (roleError || skillError).message)
-  // 職能只看本幫會清單；技能同名時以本幫會那份為準
-  personalRoleOptions.value = enabledRoleNames(roles, 'personal')
-  squadRoleOptions.value = enabledRoleNames(roles, 'squad')
-  juejiOptions.value = enabledSkillNames(skills, 'jueji')
-  qunxiaOptions.value = enabledSkillNames(skills, 'qunxia')
-  liupaiSkillOptions.value = enabledSkillNames(skills, 'liupai')
+  const [roles, skills] = await Promise.all([loadPrepOptions(ROLES, props.guildId), loadPrepOptions(SKILLS, props.guildId)])
+  const error = roles.error || skills.error
+  if (error) notify('讀取職能／技能選項失敗：' + error.message)
+  if (roles.options) {
+    personalRoleOptions.value = roles.options.personal
+    squadRoleOptions.value = roles.options.squad
+  }
+  if (skills.options) {
+    juejiOptions.value = skills.options.jueji
+    qunxiaOptions.value = skills.options.qunxia
+    liupaiSkillOptions.value = skills.options.liupai
+  }
 }
 
 const schoolColorMap = schoolBgMap(TEMPLATE_SCHOOLS)
@@ -559,13 +559,15 @@ const loadTemplates = async () => {
   isLoading.value = true
   const { data, error } = await supabase
     .from('lineup_templates')
-    .select('id, name, description, teams, updated_at')
-    .eq('guild_id', props.guildId)
+    .select('id, guild_id, name, description, teams, updated_at')
+    .in('guild_id', [props.guildId, ...props.linkedGuilds.map(g => g.id)])
     .order('updated_at', { ascending: false })
   isLoading.value = false
   if (error) return notify('讀取排表模板失敗：' + error.message)
-  templateList.value = (data || []).map(t => ({
+  templateList.value = (data || []).map(t => ({ ...t, from: props.linkedGuilds.find(g => g.id === t.guild_id) })).map(t => ({
     id: t.id,
+    guildName: t.from?.name || '',
+    canEdit: t.from ? t.from.canEdit : props.canEdit,
     name: t.name,
     desc: t.description || '',
     updatedAt: formatTime(t.updated_at),
@@ -618,6 +620,7 @@ function createSampleTeams() {
 }
 
 const activeTemplate = ref(null)
+const canEditActive = computed(() => !!activeTemplate.value?.canEdit)
 const savedTeamsSnapshot = ref('')
 const isSavingTeams = ref(false)
 
@@ -631,10 +634,10 @@ const enterEditor = (tpl) => {
 const isEditorDirty = computed(() => !!activeTemplate.value && JSON.stringify(activeTemplate.value.teams) !== savedTeamsSnapshot.value)
 
 // 有未保存的修改時先確認；切換戰備分頁、幫會或離開頁面時也會用到
-const confirmLeave = () => !props.canEdit || !isEditorDirty.value || confirm('排表模板有尚未保存的修改，確定要放棄嗎？')
+const confirmLeave = () => !canEditActive.value || !isEditorDirty.value || confirm('排表模板有尚未保存的修改，確定要放棄嗎？')
 defineExpose({ confirmLeave })
 const onBeforeUnload = (e) => {
-  if (props.canEdit && isEditorDirty.value) {
+  if (canEditActive.value && isEditorDirty.value) {
     e.preventDefault()
     e.returnValue = ''
   }
@@ -647,7 +650,7 @@ const leaveEditor = () => {
 }
 
 const saveTemplateTeams = async () => {
-  if (!props.canEdit || !activeTemplate.value || isSavingTeams.value) return
+  if (!canEditActive.value || isSavingTeams.value) return
   isSavingTeams.value = true
   const error = getWriteError(await supabase
     .from('lineup_templates')
@@ -723,7 +726,7 @@ const activeTeamIndex = ref(null)
 const teamForm = ref({ name: '', desc: '' })
 
 const openTeamModal = (team, idx) => {
-  if (!props.canEdit) return
+  if (!canEditActive.value) return
   activeTeamIndex.value = idx
   teamForm.value = { name: team.name, desc: team.desc || '' }
   showTeamModal.value = true
@@ -758,7 +761,7 @@ const activeSquadIndex = ref(null)
 const squadForm = ref({ name: '', zhineng: '', desc: '' })
 
 const openSquadModal = (team, squad, sIdx) => {
-  if (!props.canEdit) return
+  if (!canEditActive.value) return
   activeTeamForSquad.value = team
   activeSquadIndex.value = sIdx
   squadForm.value = {
@@ -811,7 +814,7 @@ const slotForm = ref({
 })
 
 const openSlotModal = (team, squad, slot, slotIdx) => {
-  if (!props.canEdit) return
+  if (!canEditActive.value) return
   activeTeamForSlot.value = team
   activeSquadForSlot.value = squad
   activeSlot.value = slot
@@ -924,6 +927,9 @@ const getSlotCardStyle = (slot) => {
   return { backgroundColor: 'var(--c-surface-3)' }
 }
 
+// 連動或解除連動後重新讀取清單（編輯中的模板不受影響）
+watch(() => props.linkedGuilds.map(g => g.id).join(), () => loadTemplates())
+
 onMounted(() => {
   window.addEventListener('click', closeAllSkillDropdowns)
   window.addEventListener('beforeunload', onBeforeUnload)
@@ -938,6 +944,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.tpl-guild-tag { margin-left: 8px; font-size: 11px; font-weight: normal; color: var(--c-muted); background: var(--c-surface-3); padding: 1px 8px; border-radius: 999px; }
 .slot-card.read-only { cursor: default; }
 .prep-header h2 { margin: 0; }
 .header-with-btn { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
