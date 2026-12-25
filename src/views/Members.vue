@@ -605,7 +605,7 @@ import Navbar from '../components/layout/Navbar.vue'
 import { notify } from '../utils/notify'
 import { isSuperAdmin as isSuperAdminProfile, canEditGuild as canEditGuildFor, viewableGuilds, editableGuilds } from '../utils/permissions'
 import { uniqueList } from '../utils/uniqueList'
-import { enabledRoleNames } from '../utils/prepOptions'
+import { ROLES, loadOptions as loadPrepOptions } from '../utils/prepStore'
 import { SCHOOLS, SCHOOL_NAMES, getSchoolImg } from '../constants/schools'
 import GuildOnboarding from './members/GuildOnboarding.vue'
 
@@ -632,24 +632,14 @@ const executeConfirmAction = () => {
   showConfirmModal.value = false
 }
 
-// 13 項個人職能預設
-const DEFAULT_PERSONAL_ROLES = [
-  '保鑣', '埋頭猛拆', '塔仇御鐵', '潮砲', '奶絕奶',
-  '增益奶', '輔潮', '燒屍體', '騰龍合軸', '拆塔指揮',
-  '保鑣指揮', '防守指揮', '點殺'
-]
-const personalRoleOptions = ref([...DEFAULT_PERSONAL_ROLES])
+const personalRoleOptions = ref([...ROLES.defaults.personal])
 
-// 讀不到或沒有設定時用預設，不會留著上一個幫會的選項
+// 個人職能與本幫會的「職能管理」一致；讀不到時用預設，不會留著上一個幫會的選項
 const fetchPrepRoles = async (guildId) => {
-  let q = supabase.from('preparation_roles').select('*').order('sort_order', { ascending: true })
-  if (guildId) q = q.or(`guild_id.eq.${guildId},guild_id.is.null`)
-  const { data, error } = await q
+  const { error, options } = await loadPrepOptions(ROLES, guildId)
   if (guildId !== currentGuildId.value) return // 讀取期間又切換了幫會
   if (error) console.warn('載入戰備個人職能失敗，使用預設:', error)
-  personalRoleOptions.value = (data || []).some(r => r.type === 'personal' || r.guild_id != null)
-    ? enabledRoleNames(data, 'personal') // 本幫會有自己的設定時只看本幫會清單，與「職能管理」頁一致
-    : [...DEFAULT_PERSONAL_ROLES]
+  personalRoleOptions.value = options?.personal || [...ROLES.defaults.personal]
 }
 
 const showRoleDropdown = ref(false)

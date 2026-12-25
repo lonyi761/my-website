@@ -30,9 +30,10 @@
           {{ isLoaded ? '尚未擁有任何幫會權限，請聯繫總管理員指派幫會。' : '載入中...' }}
         </div>
         <template v-else>
-          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :guilds="roleGuilds" @guilds-changed="loadGuilds" />
-          <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
-          <LineupTemplate ref="templateEditor" v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
+          <GuildLinkBar v-if="currentTab !== 'faq'" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :guilds="prepGuilds" @changed="loadGuilds" />
+          <RoleManagement v-if="currentTab === 'roles'" :key="'roles_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :linkedIds="linkedIds" />
+          <SkillManagement v-else-if="currentTab === 'skill'" :key="'skill_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :linkedIds="linkedIds" />
+          <LineupTemplate ref="templateEditor" v-else-if="currentTab === 'template'" :key="'tpl_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" :linkedGuilds="linkedGuilds" />
           <QuestionConfig v-else-if="currentTab === 'faq'" :key="'faq_' + selectedGuildId" :guildId="selectedGuildId" :canEdit="canEditSelectedGuild" />
         </template>
       </main>
@@ -46,6 +47,8 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { supabase } from '../utils/supabase'
 import { canEditGuild, viewableGuilds } from '../utils/permissions'
 import Navbar from '../components/layout/Navbar.vue'
+import { linkedGuildsOf } from '../utils/prepStore'
+import GuildLinkBar from './preparation/GuildLinkBar.vue'
 import RoleManagement from './preparation/RoleManagement.vue'
 import SkillManagement from './preparation/SkillManagement.vue'
 import LineupTemplate from './preparation/LineupTemplate.vue'
@@ -71,7 +74,9 @@ const isLoaded = ref(false)
 const accessibleGuildList = computed(() => viewableGuilds(userProfile.value, allGuilds.value))
 
 const canEditSelectedGuild = computed(() => canEditGuild(userProfile.value, selectedGuildId.value))
-const roleGuilds = computed(() => accessibleGuildList.value.map(g => ({ ...g, canEdit: canEditGuild(userProfile.value, g.id) })))
+const prepGuilds = computed(() => accessibleGuildList.value.map(g => ({ ...g, canEdit: canEditGuild(userProfile.value, g.id) })))
+const linkedGuilds = computed(() => linkedGuildsOf(prepGuilds.value, selectedGuildId.value))
+const linkedIds = computed(() => linkedGuilds.value.filter(g => g.canEdit).map(g => g.id))
 
 // 排表模板還有沒保存的修改時，切換分頁、幫會或離開本頁前先確認
 const templateEditor = ref(null)

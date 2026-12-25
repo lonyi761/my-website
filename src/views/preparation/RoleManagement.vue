@@ -10,20 +10,6 @@
       </p>
     </div>
 
-    <!-- 每個幫會各有一份職能清單，排表用的是該場聯賽所屬幫會的那份；連動的幫會會一起更新 -->
-    <div class="link-bar">
-      <span class="link-title"><i class="mdi mdi-link-variant"></i> 連動幫會</span>
-      <span v-if="linkedGuilds.length === 0" class="link-none">未連動：這裡的修改只影響【{{ currentGuild?.name }}】的排表與成員選單</span>
-      <span v-for="g in linkedGuilds" :key="g.id" class="link-chip" :title="g.canEdit ? '在這裡修改職能會一起更新這個幫會' : '你沒有這個幫會的編輯權，你的修改不會更新到這個幫會'">
-        {{ g.name }}<template v-if="!g.canEdit">（無編輯權，不會更新）</template>
-        <span v-if="canEdit && g.canEdit" class="link-x" title="解除連動" @click="unlinkGuild(g)">&times;</span>
-      </span>
-      <select v-if="canEdit && linkCandidates.length" class="link-select" :disabled="isLinking" value="" @change="onPickLink">
-        <option value="">{{ isLinking ? '處理中…' : '+ 連動其他幫會' }}</option>
-        <option v-for="g in linkCandidates" :key="g.id" :value="g.id">{{ g.name }}</option>
-      </select>
-    </div>
-
     <div class="toolbar">
       <div class="sub-tabs">
         <button :class="['sub-tab-btn', { active: roleCategory === 'personal' }]" @click="roleCategory = 'personal'">個人職能</button>
@@ -142,7 +128,7 @@
         </div>
         <div class="confirm-modal-footer">
           <button class="btn-secondary" @click="showConfirmModal = false">取消</button>
-          <button :class="['btn-primary', { 'btn-red': confirmDanger }]" @click="executeConfirmAction">{{ confirmLabel }}</button>
+          <button class="btn-primary btn-red" @click="executeConfirmAction">刪除</button>
         </div>
       </div>
     </div>
@@ -156,20 +142,9 @@ import { isRoleHidden, toggleRoleHidden } from '../../utils/hiddenRoles'
 import { supabase } from '../../utils/supabase'
 import { getWriteError } from '../../utils/writeResult'
 import { notify } from '../../utils/notify'
+import { ROLES, loadOrSeedRows, saveInGuilds, updateInGuilds, deleteInGuilds, reorderInGuilds } from '../../utils/prepStore'
 
 const roleCategory = ref('personal')
-
-// 預設 13 項個人職能
-const DEFAULT_PERSONAL_ROLES = [
-  '保鑣', '埋頭猛拆', '塔仇御鐵', '潮砲', '奶絕奶',
-  '增益奶', '輔潮', '燒屍體', '騰龍合軸', '拆塔指揮',
-  '保鑣指揮', '防守指揮', '點殺'
-]
-
-// 預設 5 項小隊職能
-const DEFAULT_SQUAD_ROLES = [
-  '保鑣隊', '拆塔隊', '塔前隊', '塔後隊', '防守隊'
-]
 
 const personalRoleList = ref([])
 const squadRoleList = ref([])
@@ -178,13 +153,9 @@ const squadRoleList = ref([])
 const showConfirmModal = ref(false)
 const confirmTitle = ref('')
 const confirmMessage = ref('')
-const confirmLabel = ref('刪除')
-const confirmDanger = ref(true)
 let confirmActionCallback = null
 
-const triggerConfirmModal = (title, message, onConfirm, { label = '刪除', danger = true } = {}) => {
-  confirmLabel.value = label
-  confirmDanger.value = danger
+const triggerConfirmModal = (title, message, onConfirm) => {
   confirmTitle.value = title
   confirmMessage.value = message
   confirmActionCallback = onConfirm
@@ -200,80 +171,15 @@ const executeConfirmAction = () => {
 const props = defineProps({
   guildId: { type: String, default: null },
   canEdit: { type: Boolean, default: false },
-  // 可查看的幫會：{ id, name, role_group, canEdit }
-  guilds: { type: Array, default: () => [] }
+  // 連動且有編輯權的幫會 id，修改時一起更新
+  linkedIds: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['guilds-changed'])
 
-// ---- 連動幫會：guilds.role_group 相同的幫會，職能清單一起更新 ----
-const currentGuild = computed(() => props.guilds.find(g => g.id === props.guildId))
-const linkedGuilds = computed(() => {
-  const group = currentGuild.value?.role_group
-  return group ? props.guilds.filter(g => g.id !== props.guildId && g.role_group === group) : []
-})
-const linkCandidates = computed(() => props.guilds.filter(g => g.canEdit && g.id !== props.guildId && !linkedGuilds.value.includes(g)))
-const linkedIds = computed(() => linkedGuilds.value.filter(g => g.canEdit).map(g => g.id))
-
-const isLinking = ref(false)
-const setRoleGroup = async (ids, group) => {
-  const result = await supabase.from('guilds').update({ role_group: group }).in('id', ids).select('id')
-  return getWriteError(result) || (result.data.length < ids.length ? '部分幫會沒有編輯權' : null)
-}
-
-const onPickLink = (e) => {
-  const target = props.guilds.find(g => g.id === e.target.value)
-  e.target.value = ''
-  if (!target) return
-  triggerConfirmModal(
-    '連動職能清單',
-    `【${target.name}】會補上【${currentGuild.value.name}】有的職能，之後在任一邊新增、改名、刪除、開關、排序都會一起更新。【${target.name}】原本多出的職能不會刪除。`,
-    () => linkGuild(target),
-    { label: '連動', danger: false }
-  )
-}
-
-const linkGuild = async (target) => {
-  isLinking.value = true
-  try {
-    const { data, error } = await supabase.from('preparation_roles').select('*').in('guild_id', [props.guildId, target.id]).order('sort_order', { ascending: true })
-    if (error) return notify('連動失敗：' + error.message)
-    const missing = data.filter(r => r.guild_id === props.guildId &&
-      !data.some(t => t.guild_id === target.id && t.type === r.type && t.name === r.name))
-    if (missing.length) {
-      const insertError = getWriteError(await supabase.from('preparation_roles').insert(missing.map(r => ({
-        guild_id: target.id, type: r.type, name: r.name, description: r.description, is_enabled: r.is_enabled, sort_order: r.sort_order
-      }))).select('id'))
-      if (insertError) return notify('連動失敗：' + insertError)
-    }
-    const groupError = await setRoleGroup([props.guildId, target.id], currentGuild.value.role_group || props.guildId)
-    if (groupError) return notify('連動失敗：' + groupError)
-    notify(`已連動【${target.name}】${missing.length ? `，補上 ${missing.length} 項職能` : ''}。`)
-  } finally {
-    isLinking.value = false
-    emit('guilds-changed')
-  }
-}
-
-const unlinkGuild = (target) => {
-  triggerConfirmModal(
-    '解除連動',
-    `解除後，【${target.name}】的職能清單會維持現在的內容，但不再跟著更新。`,
-    async () => {
-      const error = await setRoleGroup([target.id], null)
-      if (error) notify('解除連動失敗：' + error)
-      emit('guilds-changed')
-    },
-    { label: '解除連動', danger: false }
-  )
-}
-
-// 套用到連動幫會同類別、同名稱的職能；本幫會已經成功，失敗時只提示
+// 本幫會已經成功後才套用到連動幫會，失敗時只提示
 const applyToLinked = async (action) => {
-  if (!linkedIds.value.length) return
-  const error = await action(linkedIds.value)
+  const error = await action(props.linkedIds)
   if (error) notify('本幫會已更新，但連動幫會更新失敗：' + (error.message || error))
 }
-const linkedRows = (query, ids, type, name) => query.in('guild_id', ids).eq('type', type).eq('name', name)
 const isLoading = ref(true)
 const loadError = ref('')
 const categoryLabel = computed(() => roleCategory.value === 'personal' ? '個人職能' : '小隊職能')
@@ -286,36 +192,13 @@ const toRoleItem = (r) => ({
   sortOrder: r.sort_order
 })
 
-const queryRoles = () => supabase
-  .from('preparation_roles')
-  .select('*')
-  .eq('guild_id', props.guildId)
-  .order('sort_order', { ascending: true })
-
 // 載入職能資料；讀取失敗時保留畫面上的清單並提示，不顯示無法操作的假資料
 const loadRolesFromDB = async () => {
   if (!props.guildId) return
   isLoading.value = true
   loadError.value = ''
   try {
-    let { data, error } = await queryRoles()
-    if (error) throw error
-
-    // 只在本幫會完全沒有任何職能時（第一次使用）才寫入預設；
-    // 否則刪光某一類後，預設會在下次載入時又被加回來
-    if (data.length === 0 && props.canEdit) {
-      const defaults = (names, type) => names.map((name, idx) => ({
-        guild_id: props.guildId, name, type, description: '—', is_enabled: true, sort_order: idx + 1
-      }))
-      const { error: seedError } = await supabase.from('preparation_roles').insert([
-        ...defaults(DEFAULT_PERSONAL_ROLES, 'personal'),
-        ...defaults(DEFAULT_SQUAD_ROLES, 'squad')
-      ])
-      if (seedError) throw seedError
-      ;({ data, error } = await queryRoles())
-      if (error) throw error
-    }
-
+    const data = await loadOrSeedRows(ROLES, props.guildId, props.canEdit)
     personalRoleList.value = data.filter(r => r.type === 'personal').map(toRoleItem)
     squadRoleList.value = data.filter(r => r.type === 'squad').map(toRoleItem)
   } catch (err) {
@@ -352,9 +235,7 @@ const onDrop = async (targetIndex) => {
   }
   list.forEach((item, i) => { item.sortOrder = i + 1 })
   const type = roleCategory.value
-  await applyToLinked(async (ids) => (await Promise.all(list.map((item, i) =>
-    linkedRows(supabase.from('preparation_roles').update({ sort_order: i + 1 }), ids, type, item.name)
-  ))).find(r => r.error)?.error)
+  await applyToLinked(ids => reorderInGuilds(ROLES, ids, type, list.map(r => r.name)))
 }
 
 const toggleTagSwitch = async (role) => {
@@ -364,8 +245,7 @@ const toggleTagSwitch = async (role) => {
     return notify('切換失敗：' + error)
   }
   const type = roleCategory.value
-  await applyToLinked(async (ids) =>
-    (await linkedRows(supabase.from('preparation_roles').update({ is_enabled: role.tagSwitch }), ids, type, role.name)).error)
+  await applyToLinked(ids => updateInGuilds(ROLES, ids, type, role.name, { is_enabled: role.tagSwitch }))
 }
 
 const showRoleModal = ref(false)
@@ -417,25 +297,13 @@ const saveRole = async () => {
         }]).select('id'))
     if (error) return notify((isEdit ? '更新失敗：' : '新增失敗：') + error)
 
-    await applyToLinked(async (ids) => {
-      // 連動幫會已經有新名稱時不再改名／新增，避免重複
-      const { data, error: readError } = await supabase.from('preparation_roles').select('guild_id, name')
-        .in('guild_id', ids).eq('type', type).in('name', [name, oldName || name])
-      if (readError) return readError
-      const has = (gid, n) => data.some(r => r.guild_id === gid && r.name === n)
-      const toRename = isEdit ? ids.filter(gid => has(gid, oldName) && (name === oldName || !has(gid, name))) : []
-      const toInsert = ids.filter(gid => !has(gid, name) && !toRename.includes(gid))
-      if (toRename.length) {
-        const res = await linkedRows(supabase.from('preparation_roles').update({ name, description }), toRename, type, oldName)
-        if (res.error) return res.error
-      }
-      if (toInsert.length) {
-        const current = list.find(r => r.id === editingRoleId.value)
-        return (await supabase.from('preparation_roles').insert(toInsert.map(gid => ({
-          guild_id: gid, type, name, description, is_enabled: current ? current.tagSwitch : true, sort_order: current?.sortOrder || newSortOrder
-        })))).error
-      }
-    })
+    const current = list.find(r => r.id === editingRoleId.value)
+    await applyToLinked(ids => saveInGuilds(ROLES, ids, type, {
+      name,
+      oldName,
+      fields: { description },
+      insertFields: { is_enabled: current ? current.tagSwitch : true, sort_order: current?.sortOrder || newSortOrder }
+    }))
 
     showRoleModal.value = false
     await loadRolesFromDB() // 重新載入最新雲端資料
@@ -450,11 +318,11 @@ const deleteRole = (id) => {
 
   triggerConfirmModal(
     `刪除${categoryLabel.value}`,
-    `確定要刪除${categoryLabel.value}「${targetName}」嗎？${linkedIds.value.length ? '連動幫會的同名職能也會一起刪除。' : ''}刪除後無法恢復。`,
+    `確定要刪除${categoryLabel.value}「${targetName}」嗎？${props.linkedIds.length ? '連動幫會的同名職能也會一起刪除。' : ''}刪除後無法恢復。`,
     async () => {
       const error = getWriteError(await supabase.from('preparation_roles').delete().eq('id', id).select('id'))
       if (error) return notify('刪除失敗：' + error)
-      await applyToLinked(async (ids) => (await linkedRows(supabase.from('preparation_roles').delete(), ids, type, targetName)).error)
+      await applyToLinked(ids => deleteInGuilds(ROLES, ids, type, targetName))
       await loadRolesFromDB()
     }
   )
@@ -468,12 +336,6 @@ onMounted(loadRolesFromDB)
 .my-menu-btn.off { color: var(--c-muted); border-style: dashed; opacity: 0.75; }
 .prep-header h2 { margin: 0 0 8px 0; font-size: 16px; }
 .sub-notice { font-size: 12px; color: var(--c-muted); line-height: 1.5; margin: 0 0 20px 0; background: var(--c-surface-2); padding: 10px 14px; border-radius: 6px; border-left: 3px solid #3b82f6; }
-.link-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; font-size: 12px; color: var(--c-text-2); }
-.link-title { font-weight: bold; }
-.link-none { color: var(--c-muted); }
-.link-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--c-primary-soft); color: var(--c-primary-text); padding: 3px 10px; border-radius: 999px; }
-.link-x { cursor: pointer; font-size: 14px; line-height: 1; }
-.link-select { padding: 4px 8px; border: 1px dashed var(--c-border-strong); border-radius: 6px; font-size: 12px; background: var(--c-surface); color: var(--c-text-2); }
 .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
 .sub-tabs { display: flex; gap: 15px; border-bottom: 1px solid var(--c-border); }
 .sub-tab-btn { background: none; border: none; padding: 8px 4px; font-size: 13px; cursor: pointer; color: var(--c-muted); position: relative; }
